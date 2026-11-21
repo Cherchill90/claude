@@ -407,3 +407,17 @@ def test_all_explain_keys_exist():
     src = (Path(__file__).parent.parent / "app.py").read_text()
     keys = set(re.findall(r'explain\("([^"]+)"\)', src)) | set(re.findall(r'EXPLAIN\["([^"]+)"\]', src))
     assert keys and keys <= set(insights.EXPLAIN), keys - set(insights.EXPLAIN)
+
+
+def test_app_uses_only_existing_module_functions():
+    """Schutz vor fehlenden Funktionen: jede in app.py aufgerufene Funktion eines wkolocal-Moduls muss existieren."""
+    import re, importlib
+    from pathlib import Path
+    src = (Path(__file__).parent.parent / "app.py").read_text()
+    missing = []
+    for mod in ("insights", "metrics", "model", "pmc", "profile", "recommend", "runplan", "strength", "ui", "wellness", "evidence", "ingest", "db"):
+        m = importlib.import_module(f"wkolocal.{mod}")
+        for fn in set(re.findall(rf"\b{mod}\.([A-Za-z_][A-Za-z0-9_]*)", src)):
+            if fn != "py" and not hasattr(m, fn):
+                missing.append(f"{mod}.{fn}")
+    assert not missing, missing
