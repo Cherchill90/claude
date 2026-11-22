@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#fcfcfb;--bg2:#f2f1ed;--tx:#0b0b0b;--tx2:#52514e;--pri:#2a78d6;--run:#eb6834;--bike:#2a78d6;--line:rgba(0,0,0,.12);--card:#fff;--warn:#b26a00}
+:root.dark{--bg:#121211;--bg2:#1e1e1c;--tx:#f0efec;--tx2:#c3c2b7;--card:#1a1a19;--line:rgba(255,255,255,.14);--warn:#fab219}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--tx);font:14px/1.4 "Inter",system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{display:grid;grid-template-columns:268px minmax(0,1fr);gap:14px;align-items:start}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:10px}
+h3{margin:2px 4px 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--tx2)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:3px 10px;cursor:pointer;font-size:12px}
+.chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+input[type=search],input[type=text],input[type=number],input[type=date],select,textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+textarea{resize:vertical;min-height:48px}
+#libList{height:560px;overflow:auto;margin-top:6px;padding-right:2px}
+.grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--tx2);margin:10px 2px 4px}
+.lib{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--bike);border-radius:10px;padding:6px 8px;margin:5px 0;cursor:grab;display:flex;gap:6px;align-items:flex-start;user-select:none}
+.lib.Running{border-left-color:var(--run)}
+.lib:active{cursor:grabbing}
+.lib .t{font-weight:600;font-size:12.5px;line-height:1.25}
+.lib .m{font-size:11.5px;color:var(--tx2);margin-top:2px}
+.lib .grow{flex:1;min-width:0}
+.lib .add{border:1px solid var(--line);background:var(--bg2);border-radius:8px;width:26px;height:26px;cursor:pointer;flex:0 0 26px;font-size:16px;line-height:1}
+.lib .add:hover,.btn:hover{border-color:var(--pri)}
+.open{color:var(--warn);font-weight:600}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:5px 10px;cursor:pointer}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.dng{color:#d03b3b}
+.spacer{flex:1}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) 84px;gap:5px}
+.dh{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--tx2);text-align:center;padding:2px 0}
+.day{background:var(--bg2);border:1px solid var(--line);border-radius:10px;min-height:128px;padding:4px;display:flex;flex-direction:column;gap:3px;cursor:pointer}
+.day.other{opacity:.72}
+.day.today{box-shadow:inset 0 0 0 2px var(--pri)}
+.day.sel{background:color-mix(in srgb,var(--pri) 10%,var(--bg2))}
+.day.over{outline:2px dashed var(--pri);background:color-mix(in srgb,var(--pri) 16%,var(--bg2))}
+.day .n{font-size:11px;color:var(--tx2);display:flex;justify-content:space-between}
+.day .sum{margin-top:auto;font-size:11px;color:var(--tx2);text-align:right}
+.it{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--bike);border-radius:8px;padding:3px 5px;cursor:grab;font-size:11px;line-height:1.25;position:relative}
+.it.Running{border-left-color:var(--run)}
+.it.sel{outline:2px solid var(--pri)}
+.it:hover .x{opacity:1}
+.it .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.it .m{color:var(--tx2)}
+.it .x{position:absolute;right:2px;top:0;opacity:0;transition:opacity .12s;background:var(--card);border-radius:6px;border:0;background:transparent;cursor:pointer;color:var(--tx2);font-size:14px;line-height:1}
+.act{font-size:11px;color:var(--tx2);border-left:5px solid var(--line);border-radius:6px;background:transparent;padding:1px 5px;opacity:.9}
+.race{font-size:11px;font-weight:700;color:var(--warn)}
+.wk{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:6px;font-size:11.5px;color:var(--tx2)}
+.wk b{color:var(--tx);font-size:13px}
+.detail{margin-top:10px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+label{font-size:11.5px;color:var(--tx2);display:block;margin-bottom:2px}
+.big{font-size:26px;font-weight:700;letter-spacing:-.02em}
+.info{font-size:12.5px;line-height:1.5}
+.info dt{font-weight:600;margin-top:6px;color:var(--tx2);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.info dd{margin:2px 0 0}
+.note{font-size:12px;color:var(--tx2)}
+.warn{color:var(--warn)}
+.hr{height:1px;background:var(--line);margin:8px 0}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}}
+</style></head>
+<body>
+<div class="wrap">
+  <div class="panel" id="libPanel">
+    <h3>Bibliothek</h3>
+    <input type="search" id="q" placeholder="Suchen (Titel, #Tag, Gelände) …">
+    <div class="chips" id="sportChips"></div>
+    <div class="chips" id="groupChips"></div>
+    <div id="libList"></div>
+    <div class="note" style="margin-top:6px">Einheit auf einen Tag ziehen – oder Tag anklicken und „+“ drücken.</div>
+  </div>
+  <div>
+    <div class="bar">
+      <button class="btn" id="prev">◀</button><button class="btn" id="today">Heute</button><button class="btn" id="next">▶</button>
+      <b id="range"></b><span class="spacer"></span>
+      <label style="margin:0">Wochen</label>
+      <select id="nweeks" style="width:auto"><option>2</option><option selected>4</option><option>6</option></select>
+      <span id="status" class="note"></span>
+    </div>
+    <div id="cal"></div>
+    <div class="panel detail" id="detail"></div>
+  </div>
+</div>
+<script>
+"use strict";
+// ---------------- Streamlit-Komponentenprotokoll (ohne Build-Schritt)
+const post = (type, data) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, data), "*");
+const setValue = v => post("streamlit:setComponentValue", {value: v, dataType: "json"});
+let lastH = 0;   // Höhe des Inhalts (.wrap) messen, nicht des Viewports – sonst Endlosschleife
+const setHeight = () => { const h = Math.ceil(document.querySelector(".wrap").getBoundingClientRect().height) + 12; if (Math.abs(h - lastH) > 1) { lastH = h; post("streamlit:setFrameHeight", {height: h}); } };
+
+const S = {inited: false, token: null, sid: Math.random().toString(36).slice(2, 10), seq: 0, items: [], lib: [], actual: {}, races: [], fuel: {},
+           today: "", weekStart: "", nweeks: 4, selUid: null, previewId: null, selDay: null, q: "", sport: "Alle", group: "Alle", timer: null};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const WD = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+const monday = s => { const d = parse(s); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); return iso(d); };
+const fmt = (n, p = 0) => n == null ? "offen" : Number(n).toFixed(p).replace(".", ",");
+const libById = id => S.lib.find(l => l.id === id);
+const uid = () => "u" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+// ---------------- Berechnung (identisch zu wkolocal/library.py: compute)
+function ivMinutes(iv) {
+  if (!iv || !iv.on) return null;
+  const reps = Math.max(parseInt(iv.reps || 0), 0), work = +iv.work_s || 0, rest = +iv.rest_s || 0;
+  return (+iv.warm || 0) + (+iv.cool || 0) + (reps * work + Math.max(reps - 1, 0) * rest) / 60;
+}
+function calc(it) {
+  const m = ivMinutes(it.iv); const dur = m != null ? m : (+it.duration || 0);
+  if (it.tss_override != null && it.tss_override !== "") return {dur, rate: null, tss: +it.tss_override};
+  const lb = it.lib_id != null ? libById(it.lib_id) : null;
+  const rate = it.rate != null ? +it.rate : (lb ? lb.rate : null);
+  if (rate == null) return {dur, rate: null, tss: null};
+  return {dur, rate, tss: rate * dur / 60};
+}
+
+// ---------------- Rendering
+function applyTheme(a) {
+  const t = a.theme || {}, root = document.documentElement;
+  root.classList.toggle("dark", t.base === "dark");
+  if (t.primaryColor) root.style.setProperty("--pri", t.primaryColor);
+  if (t.secondaryBackgroundColor) root.style.setProperty("--bg2", t.secondaryBackgroundColor);
+  if (t.backgroundColor) root.style.setProperty("--card", t.base === "dark" ? "#1a1a19" : "#ffffff");
+  if (t.textColor) root.style.setProperty("--tx", t.textColor);
+  if (a.colors) { root.style.setProperty("--run", a.colors.run); root.style.setProperty("--bike", a.colors.bike); root.style.setProperty("--tx2", a.colors.text2); }
+}
+function shortTitle(t) { return t.replace(/\s+-\s+.*$/, "").replace(/\s+#.*$/, ""); }
+
+function renderLibChips() {
+  const sports = ["Alle", "Laufen", "Radfahren"], groups = ["Alle", ...new Set(S.lib.map(l => l.group_name))];
+  $("sportChips").innerHTML = sports.map(s => `<span class="chip ${S.sport === s ? "on" : ""}" data-sport="${s}">${s}</span>`).join("");
+  $("groupChips").innerHTML = groups.map(g => `<span class="chip ${S.group === g ? "on" : ""}" data-group="${esc(g)}">${esc(g)}</span>`).join("");
+}
+function renderLib() {
+  const q = S.q.toLowerCase();
+  const rows = S.lib.filter(l => (S.sport === "Alle" || l.sport_de === S.sport) && (S.group === "Alle" || l.group_name === S.group) &&
+    (!q || `${l.title} ${l.terrain} ${l.rpe} ${l.effect}`.toLowerCase().includes(q)));
+  let html = "", last = "";
+  for (const l of rows) {
+    if (l.group_name !== last) { html += `<div class="grp">${esc(l.group_name)}</div>`; last = l.group_name; }
+    html += `<div class="lib ${l.sport}" draggable="true" data-lib="${l.id}"><div class="grow"><div class="t">${l.custom ? "" : l.no + ". "}${esc(l.title)}</div>
+      <div class="m">${l.duration} min · ${l.tss_open ? '<span class="open">TSS offen</span>' : fmt(l.tss) + " TSS"}${l.rpe ? " · " + esc(l.rpe) : ""}</div></div>
+      <button class="add" data-add="${l.id}" title="Zum gewählten Tag hinzufügen">+</button></div>`;
+  }
+  $("libList").innerHTML = html || '<div class="note">Keine Treffer.</div>';
+}
+function dayItems(d) { return S.items.filter(i => i.date === d); }
+function renderCal() {
+  const start = S.weekStart, n = S.nweeks;
+  const e = addDays(start, 7 * n - 1);
+  $("range").textContent = `${parse(start).toLocaleDateString("de-DE", {day: "numeric", month: "short"})} – ${parse(e).toLocaleDateString("de-DE", {day: "numeric", month: "short", year: "numeric"})}`;
+  let h = WD.map(w => `<div class="dh">${w}</div>`).join("") + `<div class="dh">Woche</div>`;
+  for (let w = 0; w < n; w++) {
+    let planned = 0, open = 0, mins = 0, aTss = 0, aMin = 0;
+    for (let k = 0; k < 7; k++) {
+      const d = addDays(start, w * 7 + k), its = dayItems(d), dt = parse(d);
+      let dsum = 0, dopen = 0;
+      let inner = `<div class="n"><span>${dt.getDate()}${dt.getDate() === 1 || (w === 0 && k === 0) ? " " + dt.toLocaleDateString("de-DE", {month: "short"}) : ""}</span>${S.races.filter(r => r.date === d).map(r => `<span class="race" title="${esc(r.name)}">🏁 ${esc(r.priority)}</span>`).join("")}</div>`;
+      for (const a of (S.actual[d] || [])) { aTss += +a.tss || 0; aMin += +a.min || 0;
+        inner += `<div class="act" title="Absolviert: ${esc(a.name)}">✓ ${esc(a.sport_de)} ${fmt(a.tss)} TSS</div>`; }
+      for (const it of its) {
+        const c = calc(it); mins += c.dur; if (c.tss == null) { open++; dopen++; } else { planned += c.tss; dsum += c.tss; }
+        inner += `<div class="it ${it.sport} ${S.selUid === it.uid ? "sel" : ""}" draggable="true" data-uid="${it.uid}"><button class="x" data-del="${it.uid}" title="Entfernen">×</button>
+          <div class="t">${esc(shortTitle(it.title))}</div><div class="m">${fmt(c.dur)} min · ${c.tss == null ? '<span class="open">TSS offen</span>' : fmt(c.tss) + " TSS"}${it.iv && it.iv.on ? " · Intervalle" : ""}</div></div>`;
+      }
+      if (its.length) inner += `<div class="sum">${fmt(dsum)} TSS${dopen ? " + offen" : ""}</div>`;
+      h += `<div class="day ${d === S.today ? "today" : ""} ${d === S.selDay ? "sel" : ""}" data-date="${d}">${inner}</div>`;
+    }
+    h += `<div class="wk"><div><b>${fmt(planned)}</b> TSS geplant${open ? `<div class="warn">${open}× offen</div>` : ""}</div><div>${(mins / 60).toFixed(1).replace(".", ",")} h</div>
+      <div style="margin-top:6px">Ist: <b>${fmt(aTss)}</b> TSS<br>${(aMin / 60).toFixed(1).replace(".", ",")} h</div></div>`;
+  }
+  $("cal").className = "cal"; $("cal").innerHTML = h;
+}
+function infoBlock(l) {
+  if (!l) return "";
+  const row = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : "";
+  let fuel = esc(l.fuel);
+  const codes = (l.fuel || "").match(/V-[A-Za-zäöüÄÖÜ]+/g) || [];
+  const defs = [...new Set(codes)].filter(c => S.fuel[c]).map(c => `<div class="note"><b>${esc(c)}</b>: ${esc(S.fuel[c])}</div>`).join("");
+  return `<dl class="info">${row("Plan", `${l.duration} min · ${l.tss_open ? "TSS offen" : fmt(l.tss) + " TSS"}${l.rate_stated ? " · Plan-TSS/h " + l.rate_stated : ""}`)}
+    ${row("RPE", l.rpe)}${row("Gelände / Strecke", l.terrain)}${row("Details", l.extra)}${row("Dauer-Hinweis", l.range_note)}
+    ${l.fuel ? `<dt>Verpflegung</dt><dd>${fuel}${defs}</dd>` : ""}${row("Ausführung", l.execution)}${row("Effekt", l.effect)}${row("Hinweis", l.hint)}
+    ${l.staffel && Object.keys(l.staffel).length ? row("Staffelung", Object.entries(l.staffel).map(([d, t]) => `${d} min = ${t} TSS`).join(" · ")) : ""}</dl>`;
+}
+function renderDetail() {
+  const it = S.items.find(i => i.uid === S.selUid);
+  if (!it) {
+    const l = libById(S.previewId);
+    $("detail").innerHTML = l ? `<h3>Vorschau</h3><div class="bar"><b>${esc(l.title)}</b><span class="spacer"></span>
+        <button class="btn pri" data-addprev="${l.id}">Zu ${esc(parse(S.selDay).toLocaleDateString("de-DE", {weekday: "short", day: "numeric", month: "numeric"}))} hinzufügen</button></div>${infoBlock(l)}`
+      : `<h3>Einheit bearbeiten</h3><div class="note">Eine Einheit im Kalender anklicken, um Dauer, Intervalle und TSS anzupassen, oder in der Bibliothek auf einen Titel klicken für Details.</div>`;
+    return;
+  }
+  const lb = it.lib_id != null ? libById(it.lib_id) : null, c = calc(it), iv = it.iv || {on: false};
+  const manualOk = !lb || lb.tss_open;      // fester TSS für offene oder freie Einheiten
+  $("detail").innerHTML = `<h3>Einheit bearbeiten</h3>
+    <div class="bar"><b style="font-size:15px">${esc(it.title)}</b><span class="spacer"></span><button class="btn" data-dup="1">Duplizieren</button><button class="btn dng" data-del="${it.uid}">Entfernen</button></div>
+    <div class="grid2">
+      <div><label>Datum</label><input type="date" data-f="date" value="${it.date}"></div>
+      <div><label>Dauer (min)${iv.on ? " – aus Intervallen" : ""}</label><input type="number" min="5" max="900" step="5" data-f="duration" value="${Math.round(c.dur * 10) / 10}" ${iv.on ? "disabled" : ""}></div>
+      <div><label>Intensität (TSS/h)${lb && lb.rate ? " · Plan " + lb.rate.toFixed(1).replace(".", ",") : ""}</label><input type="number" min="0" max="300" step="1" data-f="rate" value="${it.rate != null ? it.rate : ""}" placeholder="${c.rate != null ? c.rate.toFixed(1) : "—"}" ${it.tss_override != null && it.tss_override !== "" ? "disabled" : ""}></div>
+      ${manualOk ? `<div><label>TSS fest (manuell)</label><input type="number" min="0" max="900" step="1" data-f="tss_override" value="${it.tss_override ?? ""}" placeholder="${lb && lb.tss_open ? "offen" : "optional"}"></div>` : ""}
+      <div><label>TSS (berechnet)</label><div class="big ${c.tss == null ? "open" : ""}">${c.tss == null ? "offen" : fmt(c.tss)}</div></div>
+    </div>
+    <div class="hr"></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--tx)"><input type="checkbox" data-iv="on" ${iv.on ? "checked" : ""}> Dauer über Intervalle berechnen</label>
+    ${iv.on ? `<div class="grid2" style="margin-top:6px">
+      <div><label>Einlaufen (min)</label><input type="number" min="0" max="120" step="1" data-ivf="warm" value="${iv.warm}"></div>
+      <div><label>Wiederholungen</label><input type="number" min="1" max="60" step="1" data-ivf="reps" value="${iv.reps}"></div>
+      <div><label>Belastung (s) – ${fmtSec(iv.work_s)}</label><input type="number" min="5" max="3600" step="5" data-ivf="work_s" value="${iv.work_s}"></div>
+      <div><label>Pause (s) – ${fmtSec(iv.rest_s)}</label><input type="number" min="0" max="1800" step="5" data-ivf="rest_s" value="${iv.rest_s}"></div>
+      <div><label>Auslaufen (min)</label><input type="number" min="0" max="120" step="1" data-ivf="cool" value="${iv.cool}"></div>
+    </div><div class="note" style="margin-top:6px">Gesamtdauer ${fmt(c.dur, 1)} min. Der TSS folgt der Intensität (TSS/h) der Einheit – bei Intervallen mit anderer Belastung als geplant die Intensität oben anpassen.</div>` : ""}
+    <div class="hr"></div>
+    <label>Notiz</label><textarea data-f="note">${esc(it.note || "")}</textarea>
+    <div class="hr"></div>${infoBlock(lb)}`;
+}
+const fmtSec = s => { s = +s || 0; return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min` : `${s} s`; };
+function renderAll() { renderLibChips(); renderLib(); renderCal(); renderDetail(); setHeight(); }
+
+// ---------------- Änderungen & Speichern
+function schedule() {
+  $("status").textContent = "speichert …";
+  clearTimeout(S.timer);
+  S.timer = setTimeout(() => {
+    S.seq += 1;
+    setValue({sid: S.sid, seq: S.seq, items: S.items.map(i => ({uid: i.uid, date: i.date, lib_id: i.lib_id, title: i.title, sport: i.sport,
+      duration: calc(i).dur, rate: i.rate ?? null, tss_override: (i.tss_override === "" ? null : i.tss_override) ?? null, iv: i.iv && i.iv.on ? i.iv : null, note: i.note || ""}))});
+    $("status").textContent = "gespeichert ✓";
+  }, 350);
+}
+function addUnit(libId, date) {
+  const l = libById(libId); if (!l) return;
+  const it = {uid: uid(), date, lib_id: l.id, title: l.title, sport: l.sport, duration: l.duration, rate: null, tss_override: null, iv: null, note: ""};
+  S.items.push(it); S.selUid = it.uid; S.selDay = date; S.previewId = null; schedule(); renderAll();
+}
+function moveItem(uidv, date) { const it = S.items.find(i => i.uid === uidv); if (it && it.date !== date) { it.date = date; S.selDay = date; schedule(); renderAll(); } }
+function removeItem(uidv) { S.items = S.items.filter(i => i.uid !== uidv); if (S.selUid === uidv) S.selUid = null; schedule(); renderAll(); }
+function ensureIv(it) {
+  if (it.iv && it.iv.warm != null) return;
+  const dur = calc(it).dur, reps = Math.max(Math.round((dur - 25 + 2) / 7), 3);
+  it.iv = {on: true, warm: 15, cool: 10, reps, work_s: 300, rest_s: 120};
+}
+
+// ---------------- Ereignisse
+document.addEventListener("click", e => {
+  const t = e.target;
+  const add = t.closest("[data-add]"); if (add) { addUnit(+add.dataset.add, S.selDay || S.today); return; }
+  const ap = t.closest("[data-addprev]"); if (ap) { addUnit(+ap.dataset.addprev, S.selDay || S.today); return; }
+  const del = t.closest("[data-del]"); if (del) { removeItem(del.dataset.del); return; }
+  const dup = t.closest("[data-dup]"); if (dup) { const it = S.items.find(i => i.uid === S.selUid); if (it) { const c = JSON.parse(JSON.stringify(it)); c.uid = uid(); c.date = addDays(it.date, 1); S.items.push(c); S.selUid = c.uid; schedule(); renderAll(); } return; }
+  const sc = t.closest("[data-sport]"); if (sc) { S.sport = sc.dataset.sport; renderLibChips(); renderLib(); return; }
+  const gc = t.closest("[data-group]"); if (gc) { S.group = gc.dataset.group; renderLibChips(); renderLib(); return; }
+  const lib = t.closest(".lib"); if (lib) { S.previewId = +lib.dataset.lib; S.selUid = null; renderCal(); renderDetail(); setHeight(); return; }
+  const it = t.closest(".it"); if (it) { S.selUid = it.dataset.uid; S.previewId = null; S.selDay = S.items.find(i => i.uid === S.selUid).date; renderCal(); renderDetail(); setHeight(); return; }
+  const day = t.closest(".day"); if (day) { S.selDay = day.dataset.date; renderCal(); if (!S.selUid && S.previewId) renderDetail(); return; }
+});
+$("q").addEventListener("input", e => { S.q = e.target.value; renderLib(); });
+$("prev").onclick = () => { S.weekStart = addDays(S.weekStart, -7); renderCal(); setHeight(); };
+$("next").onclick = () => { S.weekStart = addDays(S.weekStart, 7); renderCal(); setHeight(); };
+$("today").onclick = () => { S.weekStart = monday(S.today); S.selDay = S.today; renderCal(); setHeight(); };
+$("nweeks").onchange = e => { S.nweeks = +e.target.value; renderCal(); setHeight(); };
+$("detail").addEventListener("change", e => {
+  const it = S.items.find(i => i.uid === S.selUid); if (!it) return;
+  const t = e.target, num = v => v === "" ? null : +v;
+  if (t.dataset.f) {
+    const f = t.dataset.f;
+    if (f === "date") it.date = t.value || it.date;
+    else if (f === "note") it.note = t.value;
+    else if (f === "duration") it.duration = Math.max(+t.value || 5, 5);
+    else if (f === "rate") it.rate = num(t.value);
+    else if (f === "tss_override") it.tss_override = num(t.value);
+  } else if (t.dataset.iv === "on") {
+    if (t.checked) { ensureIv(it); it.iv.on = true; } else { it.duration = Math.round(calc(it).dur / 5) * 5 || it.duration; if (it.iv) it.iv.on = false; }
+  } else if (t.dataset.ivf) {
+    it.iv[t.dataset.ivf] = Math.max(+t.value || 0, 0);
+  }
+  schedule(); renderAll();
+});
+// Drag & Drop (HTML5)
+document.addEventListener("dragstart", e => {
+  const lib = e.target.closest && e.target.closest(".lib"), it = e.target.closest && e.target.closest(".it");
+  if (lib) { e.dataTransfer.setData("text/plain", "lib:" + lib.dataset.lib); e.dataTransfer.effectAllowed = "copy"; }
+  else if (it) { e.dataTransfer.setData("text/plain", "item:" + it.dataset.uid); e.dataTransfer.effectAllowed = "move"; }
+});
+document.addEventListener("dragover", e => { const d = e.target.closest && e.target.closest(".day"); if (d) { e.preventDefault(); document.querySelectorAll(".day.over").forEach(x => x !== d && x.classList.remove("over")); d.classList.add("over"); } });
+document.addEventListener("dragleave", e => { const d = e.target.closest && e.target.closest(".day"); if (d && !d.contains(e.relatedTarget)) d.classList.remove("over"); });
+document.addEventListener("dragend", () => document.querySelectorAll(".day.over").forEach(x => x.classList.remove("over")));
+document.addEventListener("drop", e => {
+  const d = e.target.closest && e.target.closest(".day"); if (!d) return;
+  e.preventDefault(); d.classList.remove("over");
+  const [kind, val] = (e.dataTransfer.getData("text/plain") || ":").split(":");
+  if (kind === "lib") addUnit(+val, d.dataset.date); else if (kind === "item") moveItem(val, d.dataset.date);
+});
+
+// ---------------- Render-Nachrichten von Streamlit
+window.addEventListener("message", ev => {
+  if (!ev.data || ev.data.type !== "streamlit:render") return;
+  const a = ev.data.args || {}; a.theme = ev.data.theme;
+  applyTheme(a);
+  S.lib = a.library || S.lib; S.actual = a.actual || {}; S.races = a.races || []; S.fuel = a.fuel_defs || {}; S.today = a.today;
+  if (!S.inited || a.token !== S.token) {      // Plan nur beim ersten Laden bzw. bei neuem Token aus der Datenbank übernehmen
+    S.items = (a.items || []).map(i => ({...i, rate: i.rate ?? null, tss_override: i.tss_override ?? null}));
+    S.token = a.token; if (!S.inited) { S.weekStart = monday(S.today); S.selDay = S.today; }
+    S.selUid = null; S.inited = true;
+  }
+  renderAll();
+});
+new ResizeObserver(setHeight).observe(document.querySelector(".wrap"));
+post("streamlit:componentReady", {apiVersion: 1});
+setHeight();
+</script></body></html>

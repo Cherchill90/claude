@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS wellness(
   resting_hr REAL, source TEXT);
 CREATE TABLE IF NOT EXISTS strength_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, kind TEXT, minutes REAL, notes TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS plan_items(
+  uid TEXT PRIMARY KEY, date TEXT, lib_id INTEGER, title TEXT, sport TEXT, duration_min REAL, rate REAL,
+  tss_override REAL, tss REAL, iv TEXT, note TEXT DEFAULT '', created TEXT);
+CREATE INDEX IF NOT EXISTS ix_plan_date ON plan_items(date);
+CREATE TABLE IF NOT EXISTS library_custom(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, sport TEXT, duration_min REAL, tss REAL, note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS planned(
   id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, name TEXT, sport TEXT,
   tss REAL, duration_min REAL, notes TEXT DEFAULT '');
@@ -51,6 +57,18 @@ def _migrate(con) -> None:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
 
 
+def _migrate_planned(con) -> None:
+    """Alte Planeinträge (Tabelle planned) einmalig in den Kalender (plan_items) übernehmen."""
+    if con.execute("SELECT value FROM settings WHERE key='planned_migrated'").fetchone():
+        return
+    for r in con.execute("SELECT * FROM planned").fetchall():
+        con.execute("INSERT OR IGNORE INTO plan_items(uid,date,lib_id,title,sport,duration_min,rate,tss_override,tss,iv,note,created) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (f"legacy{r['id']}", r["date"], None, r["name"], r["sport"] or "Cycling", r["duration_min"], None, r["tss"], r["tss"], None,
+                     r["notes"] or "", "legacy"))
+    con.execute("INSERT OR REPLACE INTO settings VALUES('planned_migrated','1')")
+
+
 @contextmanager
 def connect():
     config.ensure_dirs()
@@ -58,6 +76,7 @@ def connect():
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
     _migrate(con)
+    _migrate_planned(con)
     try:
         yield con
         con.commit()
@@ -157,26 +176,71 @@ def load_stream(uid: str) -> pd.DataFrame:
         return pd.DataFrame({k: z[k] for k in z.files})
 
 
-# ---- Planung ---------------------------------------------------------------
-def planned_df() -> pd.DataFrame:
+# ---- Planung (Kalender) ----------------------------------------------------
+PLAN_COLS = ["uid", "date", "lib_id", "title", "sport", "duration_min", "rate", "tss_override", "tss", "iv", "note"]
+
+
+def plan_items_df() -> pd.DataFrame:
     with connect() as c:
-        return pd.read_sql("SELECT * FROM planned ORDER BY date", c)
+        df = pd.read_sql("SELECT * FROM plan_items ORDER BY date, rowid", c)
+    df["iv"] = df["iv"].map(lambda x: json.loads(x) if isinstance(x, str) and x else None)
+    return df
+
+
+def planned_df() -> pd.DataFrame:
+    """Plan als einfache Tabelle für Prognose/Empfehlung: id, date, name, sport, tss, duration_min, notes (tss NaN = offen)."""
+    df = plan_items_df()
+    return pd.DataFrame({"id": df.uid, "date": df.date, "name": df.title, "sport": df.sport, "tss": df.tss.astype(float),
+                         "duration_min": df.duration_min, "notes": df.note})
+
+
+def save_plan_items(items: list[dict]) -> int:
+    """Gesamten Kalender ersetzen (atomar). items: Dicts mit den Feldern aus PLAN_COLS (iv als dict)."""
+    from datetime import datetime
+    now = datetime.now().isoformat(timespec="seconds")
+    with connect() as c:
+        c.execute("DELETE FROM plan_items")
+        for it in items:
+            c.execute("INSERT INTO plan_items(uid,date,lib_id,title,sport,duration_min,rate,tss_override,tss,iv,note,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (it["uid"], it["date"], it.get("lib_id"), it.get("title", ""), it.get("sport", "Running"), it.get("duration_min"), it.get("rate"),
+                       it.get("tss_override"), it.get("tss"), json.dumps(it["iv"]) if it.get("iv") else None, it.get("note", ""), now))
+    return len(items)
 
 
 def add_planned(day: str, name: str, tss: float, sport="Cycling", duration_min=None, notes="") -> None:
+    """Einfachen Eintrag mit festem TSS in den Kalender legen (z. B. aus dem Aufbauplan-Generator)."""
+    import uuid
     with connect() as c:
-        c.execute("INSERT INTO planned(date,name,sport,tss,duration_min,notes) VALUES(?,?,?,?,?,?)",
-                  (day, name, sport, tss, duration_min, notes))
+        c.execute("INSERT INTO plan_items(uid,date,lib_id,title,sport,duration_min,rate,tss_override,tss,iv,note,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (uuid.uuid4().hex[:12], day, None, name, sport, duration_min, None, tss, tss, None, notes, "generator"))
 
 
-def delete_planned(pid: int) -> None:
+def delete_planned(uid: str) -> None:
     with connect() as c:
-        c.execute("DELETE FROM planned WHERE id=?", (pid,))
+        c.execute("DELETE FROM plan_items WHERE uid=?", (str(uid),))
 
 
-def clear_planned_from(day: str) -> None:
+def clear_planned_from(day: str, created: str | None = None) -> None:
     with connect() as c:
-        c.execute("DELETE FROM planned WHERE date>=?", (day,))
+        if created:
+            c.execute("DELETE FROM plan_items WHERE date>=? AND created=?", (day, created))
+        else:
+            c.execute("DELETE FROM plan_items WHERE date>=?", (day,))
+
+
+def custom_library_df() -> pd.DataFrame:
+    with connect() as c:
+        return pd.read_sql("SELECT * FROM library_custom ORDER BY id", c)
+
+
+def add_custom_unit(title: str, sport: str, duration_min: float, tss: float | None, note: str = "") -> None:
+    with connect() as c:
+        c.execute("INSERT INTO library_custom(title,sport,duration_min,tss,note) VALUES(?,?,?,?,?)", (title, sport, duration_min, tss, note))
+
+
+def delete_custom_unit(cid: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM library_custom WHERE id=?", (int(cid),))
 
 
 # ---- Wettkämpfe ------------------------------------------------------------

@@ -421,3 +421,52 @@ def test_app_uses_only_existing_module_functions():
             if fn != "py" and not hasattr(m, fn):
                 missing.append(f"{mod}.{fn}")
     assert not missing, missing
+
+
+# ------------------------------------------------------------------ Bibliothek & Planungskalender
+def test_library_matches_calendar_data():
+    from wkolocal import library as L
+    assert len(L.UNITS) == 47 and [u.no for u in L.UNITS] == list(range(1, 48))
+    assert [u.no for u in L.UNITS if u.tss_open] == [21, 46]                    # offene Plan-TSS werden nicht ergänzt
+    for u in L.UNITS:
+        if u.tss is not None:                                                    # Standard-Dauer liefert exakt den Kalender-TSS
+            assert abs(L.compute(dict(duration=u.duration, lib_id=u.no), L.LIB_BY_ID)["tss"] - u.tss) < 1e-9
+    for no in (4, 6):                                                            # Staffelungen liegen auf der Rate der Einheit
+        u = L.BY_NO[no]
+        assert all(abs(u.rate * d / 60 - t) < 1e-9 for d, t in u.staffel.items())
+    assert "Sprints" in L.BY_NO[31].execution and L.BY_NO[8].fuel == "V-Basis" and L.BY_NO[8].effect == L.BY_NO[7].effect
+    assert L.BY_NO[33].effect == "" and L.BY_NO[47].fuel.startswith("Leichte KH-Mahlzeit")
+
+
+def test_compute_duration_intervals_and_overrides():
+    from wkolocal import library as L
+    base = dict(lib_id=10, duration=65)
+    assert abs(L.compute(base, L.LIB_BY_ID)["tss"] - 61) < 1e-9
+    assert abs(L.compute(dict(base, duration=130), L.LIB_BY_ID)["tss"] - 122) < 1e-9                  # doppelte Dauer = doppelter TSS
+    assert abs(L.compute(dict(base, rate=60), L.LIB_BY_ID)["tss"] - 65) < 1e-9                         # eigene Intensität
+    iv = dict(on=True, warm=15, cool=10, reps=6, work_s=300, rest_s=120)                               # 25 + 30 + 10 = 65 min
+    c = L.compute(dict(base, iv=iv), L.LIB_BY_ID)
+    assert abs(c["duration"] - 65) < 1e-9 and abs(c["tss"] - 61) < 1e-9
+    assert abs(L.compute(dict(base, iv=dict(iv, reps=8)), L.LIB_BY_ID)["duration"] - 79) < 1e-9
+    assert L.compute(dict(lib_id=21, duration=120), L.LIB_BY_ID)["tss"] is None                         # offen bleibt offen
+    assert L.compute(dict(lib_id=21, duration=120, tss_override=100), L.LIB_BY_ID)["tss"] == 100
+
+
+def test_plan_save_load_roundtrip(tmp_path, monkeypatch):
+    from wkolocal import config, db, planner
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.sqlite")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    items = [dict(uid="a1", date="2026-11-20", lib_id=1, title="Dauerlauf", sport="Running", duration=90, rate=None, tss_override=None, iv=None, note="x"),
+             dict(uid="a2", date="2026-11-21", lib_id=10, title="SubT", sport="Running", duration=65, rate=None, tss_override=None,
+                  iv=dict(on=True, warm=15, cool=10, reps=8, work_s=300, rest_s=120), note=""),
+             dict(uid="a3", date="2026-11-22", lib_id=21, title="Wechsellauf", sport="Running", duration=120, rate=None, tss_override=None, iv=None, note=""),
+             dict(uid="bad", date="kein-datum", lib_id=1)]
+    assert planner.save(items) == 3
+    df = db.plan_items_df().set_index("uid")
+    assert df.loc["a1", "tss"] == 75 and df.loc["a2", "duration_min"] == 79 and df.loc["a2", "iv"]["reps"] == 8 and df.loc["a3", "tss"] != df.loc["a3", "tss"]
+    pl = db.planned_df()
+    assert len(pl) == 3 and pl.tss.isna().sum() == 1 and pl.tss.sum() == 75 + df.loc["a2", "tss"]
+    back = planner.items_for_component()
+    assert {i["uid"] for i in back} == {"a1", "a2", "a3"} and [i for i in back if i["uid"] == "a2"][0]["iv"]["work_s"] == 300
+    planner.save(back)                                                                               # erneutes Speichern ändert nichts
+    assert len(db.plan_items_df()) == 3

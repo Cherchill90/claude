@@ -14,7 +14,7 @@ import streamlit as st
 
 import json
 
-from wkolocal import config, db, evidence, ingest, insights, metrics, model, pmc, profile, recommend, runplan, strength, ui, wellness
+from wkolocal import config, db, evidence, ingest, insights, library, metrics, model, planner, pmc, profile, recommend, runplan, strength, ui, wellness
 
 st.set_page_config(page_title="WKO Lokal", page_icon=":material/monitoring:", layout="wide", initial_sidebar_state="expanded")
 ui.apply_theme()
@@ -1309,39 +1309,52 @@ def page_progress():
     explain("Fortschritt")
 
 
+def plan_actuals() -> dict:
+    """Absolvierte Einheiten (Import) je Tag für den Kalender (nur Anzeige)."""
+    w = W(TODAY - timedelta(days=90), TODAY + timedelta(days=1))
+    out: dict = {}
+    for r in w.itertuples():
+        if str(r.sport).lower() in ("training", "gym") or str(r.sport).lower().startswith("strength"):
+            continue
+        out.setdefault(r.date, []).append(dict(sport=r.sport, sport_de={"Cycling": "Rad", "Running": "Lauf"}.get(r.sport, r.sport), name=r.name,
+                                               tss=round(float(r.tss or 0)), min=round(r.duration_s / 60)))
+    return out
+
+
 def page_plan():
-    ui.page_header("Planung", "Aufbaupläne, Einzeltermine und Prognose")
-    act = daily_tss()
-    base = full_pmc()
-    ctl0 = base.ctl.iloc[-1] if len(base) else 0
-    t1, t2 = st.tabs([":material/auto_graph: Aufbauplan", ":material/add_task: Einzeltermin"])
-    with t1:
-        c = st.columns(4)
-        target = c[0].number_input("Ziel-CTL", 10, 250, int(ctl0 + 10))
-        weeks = c[1].number_input("Wochen", 2, 52, 8)
-        rec = c[2].number_input("Entlastung alle n Wochen", 0, 8, 4)
-        start = c[3].date_input("Start (Montag)", TODAY + timedelta(days=(7 - TODAY.weekday()) % 7))
-        days = st.pills("Trainingstage", ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], selection_mode="multi", default=["Di", "Do", "Sa", "So"])
-        loads = pmc.ramp_plan(ctl0, target, int(weeks), int(rec))
-        g = go.Figure(go.Bar(x=[f"W{i + 1}" for i in range(len(loads))], y=loads, marker_color=ui.c(1), hovertemplate="%{y} TSS<extra></extra>"))
-        ui.chart(ui.style(g, 220, legend=False, hover="closest", title=f"Wochen-TSS (aktuelle CTL {ctl0:.0f} → Ziel {target})"))
-        if st.button("Plan speichern (ersetzt künftige Einträge)", icon=":material/save:", type="primary", disabled=not days):
-            db.clear_planned_from(str(start))
-            idx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].index(x) for x in days]
-            share = np.array([1.0 if i in (5, 6) else 0.7 for i in idx]); share /= share.sum()
-            for wi, L in enumerate(loads):
-                for i, sh in zip(idx, share):
-                    db.add_planned(str(start + timedelta(days=wi * 7 + i)), "Training", round(L * sh))
-            st.toast("Plan gespeichert"); st.rerun()
-    with t2:
-        c = st.columns(4)
-        d = c[0].date_input("Datum", TODAY + timedelta(days=1)); n = c[1].text_input("Name", "Intervalle")
-        tval = c[2].number_input("Geplante TSS", 0, 600, 80)
-        if c[3].button("Hinzufügen", icon=":material/add:"):
-            db.add_planned(str(d), n, tval); st.toast("Hinzugefügt"); st.rerun()
+    ui.page_header("Planung", "Einheiten aus der Bibliothek in den Kalender ziehen, Dauer und Intervalle anpassen – der Plan wird automatisch gespeichert")
+    token = st.session_state.setdefault("plan_token", 0)
+    s = settings()
+    try:
+        fuel_defs = json.loads(s.get("fuel_defs") or "{}")
+    except ValueError:
+        fuel_defs = {}
+    rc = races()
+    val = planner.render(planner.items_for_component(), plan_actuals(),
+                         [dict(date=r.date, name=r.name, priority=r.priority) for r in rc.itertuples()],
+                         dict(run=ui.c(2), bike=ui.c(1), text2=ui.text2()), str(TODAY), token, fuel_defs)
+    if val and (val["sid"], val["seq"]) != st.session_state.get("plan_saved"):
+        st.session_state["plan_saved"] = (val["sid"], val["seq"])
+        planner.save(val["items"])
+        st.rerun()                                   # Prognose und Kennzahlen mit dem gespeicherten Plan neu zeichnen
+
     pl = planned()
-    if len(pl):
-        s = settings()
+    today_s = str(TODAY)
+    fut = pl[pl.date >= today_s] if len(pl) else pl
+    open_n = int(fut.tss.isna().sum()) if len(fut) else 0
+    w0 = TODAY - timedelta(days=TODAY.weekday())
+    this_week = pl[(pl.date >= str(w0)) & (pl.date < str(w0 + timedelta(days=7)))] if len(pl) else pl
+    c = st.columns(4)
+    kpi(c[0], "Geplante Einheiten", f"{len(fut)}", "ab heute", delta_color="off")
+    kpi(c[1], "TSS diese Woche (Plan)", f"{this_week.tss.sum():.0f}" if len(this_week) else "0")
+    kpi(c[2], "TSS nächste 4 Wochen", f"{fut[fut.date < str(TODAY + timedelta(days=28))].tss.sum():.0f}" if len(fut) else "0")
+    kpi(c[3], "Einheiten ohne TSS", f"{open_n}", "TSS offen – zählt als 0" if open_n else "alle berechnet", delta_color="off")
+    if open_n:
+        names = ", ".join(sorted({n for n in fut[fut.tss.isna()].name.map(lambda x: x.split(" - ")[0])}))
+        show([insights.Insight("warn", f"{open_n} geplante Einheit(en) ohne Plan-TSS ({names}). Sie zählen in Prognose und Wochensumme als 0 – im Kalender unter „TSS fest (manuell)“ einen Wert eintragen, wenn du sie einrechnen willst.")])
+
+    if len(fut):
+        act = daily_tss()
         planned_ser = planned_load()
         until = max(pd.to_datetime(pl.date).max().date(), pd.to_datetime(planned_ser.index).max().date())
         fc = pmc.forecast(act, planned_ser, str(until), ctl_tau=float(s["ctl_tau"]), atl_tau=float(s["atl_tau"]))
@@ -1352,13 +1365,56 @@ def page_plan():
         for i, (k, nme) in enumerate((("ctl", "Fitness (CTL)"), ("atl", "Ermüdung (ATL)"), ("tsb", "Form (TSB)")), start=1):
             f.add_scatter(x=fc.index, y=fc[k], name=nme, line=dict(color=ui.c(i), width=2.5 if k == "ctl" else 1.6), hovertemplate="%{y:.0f}<extra>" + nme + "</extra>")
         f.add_vline(x=pd.Timestamp(TODAY), line_dash="dot", line_color=ui.text2())
-        ui.chart(ui.style(f, 420, title=f"Prognose bis {until:%d.%m.%Y}"))
-        with st.expander("Geplante Einträge", icon=":material/list:"):
-            st.dataframe(pl, hide_index=True, width="stretch")
-            a, b = st.columns([3, 1])
-            dl = a.selectbox("Eintrag löschen", [0, *pl.id], format_func=lambda i: "–" if i == 0 else f"{pl[pl.id == i].date.iloc[0]} · {pl[pl.id == i].name.iloc[0]} · {pl[pl.id == i].tss.iloc[0]:.0f} TSS")
-            if b.button("Löschen", icon=":material/delete:", disabled=not dl):
-                db.delete_planned(int(dl)); st.rerun()
+        ui.chart(ui.style(f, 400, title=f"Prognose bis {until:%d.%m.%Y} – folgt Deinem Kalender"))
+    else:
+        st.caption("Sobald Einheiten im Kalender liegen, erscheint hier die Prognose für Fitness, Ermüdung und Form.")
+
+    with st.expander("Aufbauplan generieren (CTL-Ziel)", icon=":material/auto_graph:"):
+        base = full_pmc()
+        ctl0 = base.ctl.iloc[-1] if len(base) else 0
+        c = st.columns(4)
+        target = c[0].number_input("Ziel-CTL", 10, 250, int(ctl0 + 10))
+        weeks = c[1].number_input("Wochen", 2, 52, 8)
+        rec = c[2].number_input("Entlastung alle n Wochen", 0, 8, 4, help="Praxisregel, nicht studienbelegt.")
+        start = c[3].date_input("Start (Montag)", TODAY + timedelta(days=(7 - TODAY.weekday()) % 7))
+        days = st.pills("Trainingstage", ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], selection_mode="multi", default=["Di", "Do", "Sa", "So"])
+        loads = pmc.ramp_plan(ctl0, target, int(weeks), int(rec))
+        st.caption("Fügt einfache Platzhalter mit festem TSS in den Kalender ein (ersetzt zuvor generierte Platzhalter ab dem Start). Du kannst sie danach durch Bibliothekseinheiten ersetzen.")
+        g = go.Figure(go.Bar(x=[f"W{i + 1}" for i in range(len(loads))], y=loads, marker_color=ui.c(1), hovertemplate="%{y} TSS<extra></extra>"))
+        ui.chart(ui.style(g, 200, legend=False, hover="closest", title=f"Wochen-TSS (aktuelle CTL {ctl0:.0f} → Ziel {target})"))
+        if st.button("In Kalender einfügen", icon=":material/save:", type="primary", disabled=not days):
+            db.clear_planned_from(str(start), created="generator")
+            idx = [["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].index(x) for x in days]
+            share = np.array([1.0 if i in (5, 6) else 0.7 for i in idx]); share /= share.sum()
+            for wi, L in enumerate(loads):
+                for i, sh in zip(idx, share):
+                    db.add_planned(str(start + timedelta(days=wi * 7 + i)), "Platzhalter (Aufbauplan)", round(L * sh))
+            st.session_state["plan_token"] += 1
+            st.toast("Platzhalter eingefügt"); st.rerun()
+    with st.expander("Eigene Einheit zur Bibliothek hinzufügen", icon=":material/library_add:"):
+        with st.form("custom_unit", border=False):
+            c = st.columns([2, 1, 1, 1])
+            title = c[0].text_input("Titel")
+            sport = c[1].selectbox("Sportart", ["Running", "Cycling"], format_func={"Running": "Laufen", "Cycling": "Radfahren"}.get)
+            dur = c[2].number_input("Dauer (min)", 5, 600, 60, 5)
+            tss = c[3].number_input("Plan-TSS (0 = offen)", 0, 900, 0)
+            note = st.text_input("Hinweis (optional)")
+            if st.form_submit_button("Hinzufügen", icon=":material/add:") and title.strip():
+                db.add_custom_unit(title.strip(), sport, dur, float(tss) if tss else None, note)
+                st.session_state["plan_token"] += 1; st.rerun()
+        cu = db.custom_library_df()
+        if len(cu):
+            a_, b_ = st.columns([3, 1])
+            sel = a_.selectbox("Eigene Einheit löschen", [0, *cu.id], format_func=lambda i: "–" if i == 0 else cu[cu.id == i].title.iloc[0])
+            if b_.button("Löschen", key="del_custom", icon=":material/delete:", disabled=not sel):
+                db.delete_custom_unit(int(sel)); st.session_state["plan_token"] += 1; st.rerun()
+    with st.expander("Verpflegungs-Codes definieren (V-Basis, V-Lang, …)", icon=":material/restaurant:"):
+        st.caption("Die Bibliothek verweist auf Kürzel wie „V-Basis“. Deren Inhalt war in den Angaben nicht enthalten – hier kannst Du ihn eintragen; er erscheint dann in den Einheiten-Details.")
+        with st.form("fuel_defs", border=False):
+            vals = {code: st.text_input(code, value=fuel_defs.get(code, "")) for code in library.FUEL_CODES}
+            if st.form_submit_button("Speichern", icon=":material/save:"):
+                db.set_setting("fuel_defs", json.dumps({k: v for k, v in vals.items() if v.strip()}, ensure_ascii=False))
+                st.toast("Gespeichert"); st.rerun()
     explain("Planung")
 
 

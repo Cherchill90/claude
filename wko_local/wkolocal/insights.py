@@ -498,7 +498,9 @@ Die Ampel (grün/gelb/rot) fasst die letzten 3 Nächte gegen die 28 Nächte davo
 Trag Wettkämpfe mit Priorität ein: **A** = Hauptziel (Tapering, Form +5…+25), **B** = wichtig (kurze Entlastung), **C** = Training/Test.
 Die PMC-Prognose zeigt Fitness (CTL) und Form (TSB) am Renntag – abhängig von Deinem Plan und der geschätzten Wettkampf-TSS (Dauer × IF² × 100). Die Dashboard-Empfehlung berücksichtigt Tapering, Aktivierung und Erholung nach dem Rennen.""",
 "Planung": """
-Der Plan wird in die PMC projiziert. Prüfe: Rampe ≤ 5–8 CTL/Woche, alle 3–4 Wochen eine Entlastungswoche, Form (TSB) am Zieltag +5…+25 bei Wettkämpfen.""",
+**So geht's:** Einheiten aus der Bibliothek (links) auf einen Tag im Kalender ziehen – oder Tag anklicken und „+“ drücken. Eine Einheit im Kalender anklicken, um Datum, Dauer, Intensität (TSS/h) oder Intervalle anzupassen; der TSS wird sofort neu berechnet. Der Plan wird automatisch gespeichert und beim nächsten Start wieder geladen.
+**TSS-Modell:** TSS = Dauer × Intensität (TSS/h der Einheit). Bei „Dauer über Intervalle“ ergibt sich die Dauer aus Einlaufen + Wiederholungen × Belastung + Pausen + Auslaufen. Ändert sich die tatsächliche Belastung der Intervalle, die Intensität (TSS/h) anpassen.
+**Prüfen:** Rampe ≤ 5–8 CTL/Woche, alle 3–4 Wochen eine Entlastungswoche (Praxisregel), Form (TSB) am Zieltag +5…+25 bei Wettkämpfen. Die Prognose unter dem Kalender folgt dem Plan.""",
 "Athlet & Daten": """
 Gute Analyse braucht gute Eingangsdaten: aktuelle FTP (alle 6–12 Wochen prüfen), Gewicht, bei Läufen Schwellenpace und Lauf-LTHR. Nach Änderungen „Neu berechnen“ klicken, damit alte Einheiten mit den Werten ihrer Zeit bewertet werden.""",
 }
