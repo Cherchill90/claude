@@ -117,7 +117,6 @@ input[type=range]::-moz-range-thumb{border-radius:0;width:10px;height:22px;backg
 .legend i{border-radius:0;border:1px solid #333}
 .pval{font-weight:400}
 .disc{font-style:italic}
-#muscleCanvas{height:270px;background:#fffdf6;border:1px solid #333;border-radius:0}
 </style>
 </head>
 <body>
@@ -162,11 +161,6 @@ input[type=range]::-moz-range-thumb{border-radius:0;width:10px;height:22px;backg
 </section>
 
 <div class="grid">
-  <section class="card c12">
-    <h2>Muskel im Längsschnitt</h2>
-    <p class="sub">Ein Muskelbauch mit Sehnen. Jede Linie ist eine Muskelfaser: dunkel = in Ruhe, leuchtend = rekrutiert. Wandernde Lichtpunkte zeigen die Erregung; der Bauch verkürzt und verdickt sich mit steigender Aktivierung.</p>
-    <canvas id="muscleCanvas"></canvas>
-  </section>
   <section class="card c6">
     <h2>Muskelfasern im Querschnitt</h2>
     <p class="sub">Jeder Kreis ist eine Muskelfaser. Leuchtend = rekrutiert (Größenprinzip: erst Typ I, dann IIa, zuletzt IIx).</p>
@@ -397,52 +391,6 @@ function drawFibers(O,time){
   $('fibTotal').textContent='· '+Math.round(active/FIB.length*100)+' % aller Fasern aktiv';
 }
 
-const MUSCLE_THEME={b1:'#ecd3c8',b2:'#d6aa98',out:'#333',tendon:'#f4ecd8',tline:'#8a7f66',txt:'#555',add:false,font:'Georgia,serif'};
-const MF=[];
-(function(){
-  let seed=777;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
-  const N=54,types=[];for(let i=0;i<N;i++){const q=i/N;types.push(q<.5?'I':q<.85?'IIa':'IIx');}
-  for(let i=N-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[types[i],types[j]]=[types[j],types[i]];}
-  const cnt={I:0,IIa:0,IIx:0};types.forEach(t=>cnt[t]++);const seen={I:0,IIa:0,IIx:0};
-  for(let i=0;i<N;i++){const t=types[i];MF.push({u:(i/(N-1))*2-1+(rnd()-.5)*0.03,type:t,r:(seen[t]++ +.5)/cnt[t],ph:rnd()*6.28,w:2+rnd()*1.2});}
-})();
-function drawMuscle(O,time){
-  const T=MUSCLE_THEME,{ctx,w,h}=setupCanvas($('muscleCanvas'));
-  ctx.clearRect(0,0,w,h);
-  const f=effForce(p,O.F);let tot=0;
-  const acts=MF.map(m=>{const a=activation(f,threshold(m.type,m.r));tot+=a;return a;});
-  const g=tot/MF.length,cy=h/2;
-  const L=w*0.03+g*w*0.012,R=w*0.97-g*w*0.012,bL=L+(R-L)*0.17,bR=R-(R-L)*0.17;
-  const Hmax=h*0.36*(1+0.2*g),tend=h*0.05;
-  const hh=s=>Hmax*Math.pow(Math.sin(Math.PI*clamp(s,0,1)),0.7);
-  const env=X=>Math.max(hh((X-bL)/(bR-bL)),tend);
-  // Sehnen
-  ctx.fillStyle=T.tendon;ctx.strokeStyle=T.tline;ctx.lineWidth=1;
-  [[L,bL+4],[bR-4,R]].forEach(([a,b])=>{
-    ctx.beginPath();ctx.roundRect(a,cy-tend,b-a,tend*2,tend*0.6);ctx.fill();ctx.stroke();
-    ctx.beginPath();for(let k=-2;k<=2;k++){ctx.moveTo(a+4,cy+k*tend*0.35);ctx.lineTo(b-4,cy+k*tend*0.35);}
-    ctx.globalAlpha=.5;ctx.stroke();ctx.globalAlpha=1;
-  });
-  // Muskelbauch
-  const N=48;ctx.beginPath();
-  for(let i=0;i<=N;i++){const X=bL+(bR-bL)*i/N;const y=cy-env(X);i?ctx.lineTo(X,y):ctx.moveTo(X,y);}
-  for(let i=N;i>=0;i--){const X=bL+(bR-bL)*i/N;ctx.lineTo(X,cy+env(X));}
-  ctx.closePath();
-  const gr=ctx.createLinearGradient(0,cy-Hmax,0,cy+Hmax);gr.addColorStop(0,T.b1);gr.addColorStop(.5,T.b2);gr.addColorStop(1,T.b1);
-  ctx.fillStyle=gr;ctx.fill();ctx.strokeStyle=T.out;ctx.lineWidth=2;ctx.stroke();
-  // Fasern
-  const path=(m)=>{ctx.beginPath();for(let i=0;i<=N;i++){const X=bL+(bR-bL)*i/N;const wave=Math.sin(i*0.35+m.ph)*h*0.006;const y=cy+m.u*env(X)*0.9+wave;i?ctx.lineTo(X,y):ctx.moveTo(X,y);}};
-  ctx.lineCap='round';
-  MF.forEach((m,i)=>{
-    const a=acts[i],col=FT[m.type].color;
-    if(a>0.04){ctx.globalCompositeOperation=T.add?'lighter':'source-over';path(m);ctx.strokeStyle=hexA(col,a*(T.add?0.30:0.22));ctx.lineWidth=m.w*3.4;ctx.stroke();ctx.globalCompositeOperation='source-over';}
-    path(m);ctx.strokeStyle=hexA(col,0.22+0.78*a);ctx.lineWidth=m.w*(0.6+0.6*a);ctx.stroke();
-    if(a>0.04){path(m);ctx.setLineDash([3,17]);ctx.lineDashOffset=-(time*(40+90*a)+m.ph*10);ctx.strokeStyle='rgba(255,255,255,'+(0.35+0.5*a)+')';ctx.lineWidth=m.w*0.55;ctx.stroke();ctx.setLineDash([]);}
-  });
-  ctx.fillStyle=T.txt;ctx.font='12px '+T.font;ctx.textAlign='left';
-  ctx.fillText('Sehne',L,cy+tend+16);ctx.textAlign='right';ctx.fillText('Sehne',R,cy+tend+16);
-  ctx.textAlign='center';ctx.fillText('Muskelbauch · Verkürzung '+Math.round(g*4)+' % · mittlere Aktivierung '+Math.round(g*100)+' %',w/2,h-8);
-}
 const FT_PROPS={
   I:['Zuckung langsam (~110 ms)','sehr ermüdungsresistent','viele Mitochondrien · viel Myoglobin','Energie: aerob (Fett + KH)'],
   IIa:['Zuckung schnell (~50 ms)','mittel ermüdbar','mittlere Mitochondrienzahl','Energie: aerob + Glykolyse'],
@@ -726,7 +674,6 @@ function frame(now){
   const O=compute(S,p);
   frameN++;
   drawFibers(O,now/1000);
-  drawMuscle(O,now/1000);
   updateFlow(O,rdt,playing);
   if(frameN%3===0){updateFibers(O);updateEnergy(O);updateTiles(O);}
   if(frameN%8===0){drawCharts();}
