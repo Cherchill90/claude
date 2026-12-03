@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muskelstoffwechsel-Simulator</title>
+<style>
+:root{
+  --bg:#0b1220; --card:#121b2e; --card2:#17233b; --line:#243251; --text:#e6edf8; --muted:#8fa3c4;
+  --I:#ef4444; --IIa:#f97316; --IIx:#facc15;
+  --pcr:#a78bfa; --glyc:#f472b6; --carb:#60a5fa; --fat:#34d399; --atp:#fbbf24; --o2:#22d3ee; --heat:#fb7185;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:22px 24px 8px;max-width:1280px;margin:0 auto}
+header h1{margin:0 0 4px;font-size:26px;letter-spacing:.2px}
+header p{margin:0;color:var(--muted);max-width:900px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 16px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;min-width:0}
+.card h2{margin:0 0 2px;font-size:17px}
+.card .sub{margin:0 0 12px;color:var(--muted);font-size:13px}
+.controls{position:sticky;top:0;z-index:20;margin:10px 0 16px;background:rgba(18,27,46,.94);backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.ctl-top{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-end}
+.slider-box{flex:1 1 460px;min-width:260px}
+.slider-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:4px;flex-wrap:wrap}
+.slider-head label{font-weight:600}
+.pval{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.zone{font-size:13px;color:var(--muted)}
+.zone b{color:var(--text)}
+input[type=range]{width:100%;margin:6px 0 0;height:30px;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:6px;background:linear-gradient(90deg,#334155,#475569)}
+input[type=range]::-moz-range-track{height:8px;border-radius:6px;background:linear-gradient(90deg,#334155,#475569)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#fff;border:4px solid #f97316;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:4px solid #f97316}
+.zonebar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin-top:2px;font-size:10px;line-height:22px;text-align:center;color:#0b1220;font-weight:600}
+.zonebar div{white-space:nowrap;overflow:hidden;text-overflow:clip}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+button,select{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover,select:hover{border-color:#4b6199}
+button.on{background:#2b3f6e;border-color:#6b8bd6}
+.transport{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.clock{font-variant-numeric:tabular-nums;font-weight:700;font-size:20px;min-width:68px;text-align:right}
+.kpis{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.kpi{font-size:12px;color:var(--muted)}
+.kpi b{display:block;font-size:17px;color:var(--text);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+.c6{grid-column:span 6}.c12{grid-column:span 12}.c7{grid-column:span 7}.c5{grid-column:span 5}
+@media(max-width:980px){.c6,.c7,.c5{grid-column:span 12}}
+canvas{display:block;width:100%}
+#fibCanvas{height:340px;background:#0e1626;border-radius:10px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted);margin:8px 0 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.ft{padding:10px 0;border-top:1px solid var(--line)}
+.ft:first-of-type{border-top:0;padding-top:0}
+.ft-head{display:flex;align-items:center;gap:8px;font-weight:600}
+.ft-head .dot{width:12px;height:12px;border-radius:50%}
+.ft-head small{color:var(--muted);font-weight:400}
+.meter{display:grid;grid-template-columns:118px 1fr 48px;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin-top:4px}
+.bar{height:9px;background:#0e1626;border-radius:6px;overflow:hidden}
+.bar>span{display:block;height:100%;border-radius:6px;transition:width .15s linear}
+.meter b{color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+.props{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px}
+.props span{font-size:11px;background:#0e1626;border:1px solid var(--line);border-radius:20px;padding:1px 8px;color:var(--muted)}
+.stack{display:flex;height:34px;border-radius:8px;overflow:hidden;background:#0e1626}
+.stack div{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#0b1220;transition:width .15s linear;min-width:0;overflow:hidden}
+.warn{display:none;margin-top:10px;padding:8px 12px;border-radius:8px;background:#4a1d2a;border:1px solid #9f3a52;font-size:13px}
+.chart-title{font-size:13px;color:var(--muted);margin:14px 0 4px}
+.chart{height:210px;background:#0e1626;border-radius:10px}
+#flow{width:100%;height:auto;display:block;background:#0e1626;border-radius:10px}
+#flow text{font-family:inherit}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.tile{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.tile .lbl{font-size:12px;color:var(--muted)}
+.tile .val{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .val small{font-size:12px;font-weight:400;color:var(--muted);margin-left:3px}
+.tile .bar{margin-top:4px;height:6px}
+.tile .note{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.3}
+.explain ul{margin:6px 0 0;padding-left:20px}
+.explain li{margin:5px 0}
+.disc{font-size:12px;color:var(--muted);margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.hint{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Muskelstoffwechsel-Simulator</h1>
+  <p>Ziehe den Regler: Du siehst, welche Muskelfasertypen rekrutiert werden, welche Energiesysteme ATP liefern, welche Stoffe entstehen und wie die Stoffwechselwege ineinandergreifen – live und im Zeitverlauf.</p>
+</header>
+
+<div class="wrap">
+<section class="card controls">
+  <div class="ctl-top">
+    <div class="slider-box">
+      <div class="slider-head">
+        <label for="slider">Belastungsintensität <span class="hint">(% der maximalen Leistung)</span></label>
+        <span class="pval" id="pVal">30 %</span>
+      </div>
+      <input type="range" id="slider" min="0" max="100" step="1" value="30" aria-label="Belastungsintensität">
+      <div class="zonebar" id="zonebar"></div>
+      <div class="zone" id="zoneInfo"></div>
+    </div>
+    <div>
+      <div class="hint" style="margin-bottom:4px">Schnellauswahl</div>
+      <div class="presets" id="presets"></div>
+    </div>
+    <div class="transport">
+      <button id="btnPlay">⏸ Pause</button>
+      <button id="btnReset">↺ Neustart</button>
+      <label class="hint">Tempo
+        <select id="speed">
+          <option value="1">×1 (Echtzeit)</option>
+          <option value="5">×5</option>
+          <option value="20" selected>×20</option>
+          <option value="60">×60</option>
+          <option value="300">×300</option>
+        </select>
+      </label>
+      <div class="clock" id="clock">0:00</div>
+    </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+</section>
+
+<div class="grid">
+  <section class="card c6">
+    <h2>Muskelfasern im Querschnitt</h2>
+    <p class="sub">Jeder Kreis ist eine Muskelfaser. Leuchtend = rekrutiert (Größenprinzip: erst Typ I, dann IIa, zuletzt IIx).</p>
+    <canvas id="fibCanvas"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--I)"></i>Typ I – langsam (SO)</span>
+      <span><i style="background:var(--IIa)"></i>Typ IIa – schnell-oxidativ (FOG)</span>
+      <span><i style="background:var(--IIx)"></i>Typ IIx – schnell-glykolytisch (FG)</span>
+      <span id="fibTotal"></span>
+    </div>
+  </section>
+
+  <section class="card c6">
+    <h2>Faseranteile an der Arbeit</h2>
+    <p class="sub">Wie viele Fasern jedes Typs aktiv sind und wie viel der Kraft sie liefern.</p>
+    <div class="stack" id="forceStack" style="margin-bottom:10px"></div>
+    <div id="fibRows"></div>
+  </section>
+
+  <section class="card c12">
+    <h2>Energiesysteme: Woher kommt das ATP?</h2>
+    <p class="sub">Vier Quellen liefern ATP gleichzeitig – nur die Anteile verschieben sich mit Intensität und Dauer.</p>
+    <div class="grid" style="gap:16px">
+      <div class="c5">
+        <div class="stack" id="energyStack"></div>
+        <div class="legend" id="energyLegend"></div>
+        <div id="energyNums" class="hint" style="margin-top:10px"></div>
+        <div class="warn" id="warn"></div>
+      </div>
+      <div class="c7">
+        <div class="chart-title">ATP-Quellen im Zeitverlauf (Anteil in %) · gestrichelt: Intensität</div>
+        <canvas id="chartStack" class="chart"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <section class="card c12">
+    <h2>Stoffwechsel in Bewegung</h2>
+    <p class="sub">Linienstärke und Teilchenzahl zeigen die Flussrate. Gelbe/rosa/blaue/grüne Punkte = jeweilige Stoffe. Zeitlupe/Zeitraffer über „Tempo“.</p>
+    <svg id="flow" viewBox="0 0 1100 600" role="img" aria-label="Stoffwechselschema"></svg>
+  </section>
+
+  <section class="card c12">
+    <h2>Stoffe und Messgrößen</h2>
+    <p class="sub">Alle Werte sind modellierte Näherungen für eine trainierte Person (80 kg, VO₂max 4,0 L/min).</p>
+    <div class="tiles" id="tiles"></div>
+    <div class="chart-title" style="margin-top:16px">Laktat (links), PCr, Muskelglykogen (rechts) im Zeitverlauf · gestrichelt: Intensität</div>
+    <div class="legend" style="margin:0 0 6px">
+      <span><i style="background:var(--glyc)"></i>Laktat (mmol/L)</span>
+      <span><i style="background:var(--pcr)"></i>Kreatinphosphat (%)</span>
+      <span><i style="background:var(--carb)"></i>Muskelglykogen (%)</span>
+    </div>
+    <canvas id="chartLines" class="chart"></canvas>
+  </section>
+
+  <section class="card c12 explain">
+    <h2>Was passiert gerade?</h2>
+    <ul id="explain"></ul>
+    <p class="disc">Hinweis: Didaktisches, stark vereinfachtes Modell. Die Zahlen zeigen typische Größenordnungen und Zusammenhänge, keine individuellen Messwerte. Einzelne Schwellen (z. B. Laktatschwelle) liegen bei realen Personen je nach Trainingszustand deutlich anders. Nicht für Trainings- oder medizinische Entscheidungen gedacht.</p>
+  </section>
+</div>
+</div>
+
+<script>
+// <MODEL>
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const FT={
+  I:  {key:'I',  name:'Typ I',  sub:'langsam · oxidativ (SO)',               n:.50, w:.80, phi:.03, color:'#ef4444'},
+  IIa:{key:'IIa',name:'Typ IIa',sub:'schnell · oxidativ-glykolytisch (FOG)', n:.35, w:1.10,phi:.20, color:'#f97316'},
+  IIx:{key:'IIx',name:'Typ IIx',sub:'schnell · glykolytisch (FG)',           n:.15, w:1.40,phi:.55, color:'#facc15'}
+};
+const KEYS=['I','IIa','IIx'];
+const CAP_TOTAL=KEYS.reduce((s,k)=>s+FT[k].n*FT[k].w,0);
+(()=>{let c=0;KEYS.forEach(k=>{FT[k].cum=c;c+=FT[k].n*FT[k].w;});})();
+const VO2MAX=4.0, WEIGHT=80, PCRCAP=2200, GLY_G=400, LAC_BASAL=0.000500;
+
+function threshold(key,r){const f=FT[key];return 0.85*(f.cum+r*f.n*f.w)/CAP_TOTAL;}
+function activation(f,t){return clamp((f-t)/0.15,0,1);}
+function effForce(p,F){return Math.max(0.03,Math.min(1,p*(1+0.35*F)));}
+function recruitment(p,F){
+  const f=effForce(p,F),res={};let tot=0;
+  KEYS.forEach(k=>{
+    let sa=0,sr=0;const N=24;
+    for(let i=0;i<N;i++){const a=activation(f,threshold(k,(i+.5)/N));sa+=a;if(a>0)sr++;}
+    const ft=FT[k];res[k]={act:sa/N,rec:sr/N,force:ft.n*ft.w*sa/N};tot+=res[k].force;
+  });
+  KEYS.forEach(k=>{res[k].share=tot>0?res[k].force/tot:(k==='I'?1:0);});
+  return res;
+}
+// ATP-Bedarf in "% VO2max-Äquivalenten": 6 = Ruhe, 100 = VO2max (bei 85 % der Maximalleistung), bis 300 = Sprint
+function demandUnits(p){return p<=0.85?6+94*(p/0.85):100+200*(p-0.85)/0.15;}
+function phOf(S){return Math.max(6.35,7.08-0.032*(S.lac-1)-0.12*(1-S.pcr));}
+
+function compute(S,p){
+  const dem=demandUnits(p);
+  const pH=phOf(S);
+  const gF=0.6+0.4*Math.min(1,S.gly/0.12);
+  const pF=0.9+0.1*clamp((pH-6.5)/0.5,0,1);
+  const cap=100*gF*pF;
+  const F=clamp(0.5*Math.max(0,(7.05-pH)/0.6)+0.25*(1-S.pcr)+0.5*Math.max(0,(0.25-S.gly)/0.25),0,1);
+  const rec=recruitment(p,F);
+  const target=Math.min(dem,cap);
+  const deficit=dem-S.vo2;
+  const kinDef=Math.max(0,target-S.vo2);            // Anlaufdefizit (O2-Kinetik)
+  const capDef=Math.max(0,dem-target);              // dauerhafte Lücke (Kapazität überschritten)
+  const needPcr=(kinDef>1.5?kinDef:0)+Math.max(0,capDef-10);
+  let pcrRate=0,glycDef=0,unmet=0;
+  if(deficit>1.5){
+    const avail=clamp(S.pcr/0.25,0,1);
+    pcrRate=Math.min(needPcr*0.75*avail,160*avail,deficit);
+    const glycMax=220*clamp((pH-6.3)/0.6,0.12,1);
+    glycDef=Math.min(deficit-pcrRate,glycMax);
+    unmet=Math.max(0,deficit-pcrRate-glycDef);
+  }
+  let fast=0;KEYS.forEach(k=>{fast+=dem*rec[k].share*FT[k].phi*0.5;});
+  const glycFast=Math.min(fast,0.4*S.vo2);
+  const aero=Math.max(0,S.vo2-glycFast);
+  const glyc=glycDef+glycFast;
+  const supply=pcrRate+glyc+aero;
+  let fatShare=clamp(0.9*(1-Math.pow(S.vo2/95,1.5)),0,0.9);
+  fatShare+=(1-fatShare)*clamp((0.12-S.gly)/0.12,0,1)*0.6;
+  const carbShare=1-fatShare;
+  const vo2L=S.vo2/100*VO2MAX;
+  const rerB=0.7+0.3*carbShare;
+  const rer=rerB+clamp((S.lac-4)*0.02,0,0.2);
+  const vco2=vo2L*rer;
+  const carbAeroG=Math.max(0,4.585*vo2L*rerB-3.226*vo2L);
+  const fatG=Math.max(0,1.695*vo2L-1.701*vo2L*rerB);
+  const anG=0.05*glyc;
+  const lacProd=(0.0021*glycFast+0.0012*glycDef)*clamp(1-S.lac/30,0,1)+LAC_BASAL;
+  const lacClr=0.0015*S.lac*(0.4+S.vo2/100);
+  const ammProd=0.008*dem*rec.IIx.share*(0.5+(1-S.pcr));
+  const ammClr=0.004*(S.amm-25);
+  const metabW=supply*13.93;
+  const heatW=metabW*(1-0.24*clamp(dem/30,0,1));
+  const hr=55+135*clamp(S.vo2/100,0,1);
+  return {dem,pH,cap,F,rec,target,deficit,pcrRate,glycDef,glycFast,glyc,aero,supply,unmet,
+    fatShare,carbShare,vo2L,rer,rerB,vco2,carbAeroG,fatG,anG,lacProd,lacClr,ammProd,ammClr,metabW,heatW,hr,
+    powerFrac:dem>0?clamp(supply/dem,0,1):1,
+    sh:{pcr:pcrRate/supply,glyc:glyc/supply,carb:aero*carbShare/supply,fat:aero*fatShare/supply}};
+}
+function newState(){return {t:0,vo2:6,pcr:1,gly:1,lac:1.0,amm:25,o2def:0,hist:[],hInt:1,hAcc:0};}
+function stepModel(S,p,dt){
+  const O=compute(S,p);
+  const tau=O.target>S.vo2?20:40;
+  S.vo2+=(O.target-S.vo2)*(1-Math.exp(-dt/tau));
+  S.pcr-=O.pcrRate*dt/PCRCAP;
+  if(O.pcrRate<0.01&&(O.deficit<1.5||O.dem-O.target<=10)){const eq=1-0.55*Math.pow(clamp(S.vo2/100,0,1),2);if(S.pcr<eq)S.pcr+=(eq-S.pcr)*(1-Math.exp(-dt/35));}
+  S.pcr=clamp(S.pcr,0,1);
+  S.lac=Math.max(0.5,S.lac+(O.lacProd-O.lacClr)*dt);
+  S.gly=Math.max(0,S.gly-(O.carbAeroG+O.anG)*dt/60/GLY_G);
+  S.amm=Math.max(25,S.amm+(O.ammProd-O.ammClr)*dt);
+  S.o2def=Math.max(0,S.o2def+(O.dem-S.vo2)/100*VO2MAX/60*dt);
+  S.t+=dt;
+  return O;
+}
+// </MODEL>
+
+/* ---------------- UI ---------------- */
+const $=id=>document.getElementById(id);
+const fmt=(x,d=1)=>x.toFixed(d).replace('.',',');
+const mmss=s=>{s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(r).padStart(2,'0');};
+let S=newState(), p=0.30, playing=true, speed=20, frameN=0, lastLog=0;
+
+const ZONES=[
+ {to:5,  name:'Ruhe',               col:'#64748b', txt:'Grundumsatz: fast nur Fettoxidation, wenige Typ-I-Fasern (Haltearbeit).'},
+ {to:30, name:'Regeneration',       col:'#38bdf8', txt:'Leichte Aktivität: fast ausschließlich Typ I, hohe Fettverbrennung, kaum Laktat.'},
+ {to:55, name:'Grundlagenausdauer',short:'Grundlagen', col:'#34d399', txt:'Hoher Fettanteil; Typ I voll aktiv, Typ IIa schalten sich zu. Laktat bleibt niedrig.'},
+ {to:70, name:'Schwelle',           col:'#facc15', txt:'Typ IIa stark beteiligt; Laktatproduktion nähert sich der Abbaurate (Laktatschwelle).'},
+ {to:85, name:'VO₂max',             col:'#fb923c', txt:'Aerob nahe am Maximum, Typ IIx beginnen; Laktat steigt, Kohlenhydrate dominieren.'},
+ {to:95, name:'Anaerob-laktazid',short:'Anaerob',   col:'#f87171', txt:'Defizit wird durch Glykolyse gedeckt, Typ IIx dominieren; Azidose begrenzt die Dauer.'},
+ {to:100,name:'Sprint',             col:'#e879f9', txt:'Kreatinphosphat + schnelle Glykolyse, alle Fasern; nach ~10 s bricht die Leistung ein.'}
+];
+function zoneOf(pp){const v=pp*100;return ZONES.find(z=>v<=z.to)||ZONES[ZONES.length-1];}
+
+(function buildControls(){
+  let prev=0;
+  ZONES.forEach(z=>{const d=document.createElement('div');d.style.width=(z.to-prev)+'%';d.style.background=z.col;d.textContent=(z.to-prev)>=8?(z.short||z.name):'';d.title=z.name;$('zonebar').appendChild(d);prev=z.to;});
+  const presets=[['Ruhe',0],['Spaziergang',15],['Dauerlauf',40],['Schwelle',62],['VO₂max',85],['800 m',93],['Sprint',100]];
+  presets.forEach(([n,v])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{$('slider').value=v;onSlider();};$('presets').appendChild(b);});
+  const kp=[['kVo2','VO₂'],['kHr','Herzfrequenz'],['kLac','Laktat'],['kPh','Muskel-pH'],['kGly','Glykogen'],['kPow','Leistung']];
+  kp.forEach(([id,l])=>{const d=document.createElement('div');d.className='kpi';d.innerHTML=l+'<b id="'+id+'">–</b>';$('kpis').appendChild(d);});
+})();
+function onSlider(){p=$('slider').value/100;const z=zoneOf(p);$('pVal').textContent=Math.round(p*100)+' %';$('zoneInfo').innerHTML='<b style="color:'+z.col+'">'+z.name+':</b> '+z.txt;}
+$('slider').addEventListener('input',onSlider);onSlider();
+$('btnPlay').onclick=()=>{playing=!playing;$('btnPlay').textContent=playing?'⏸ Pause':'▶ Weiter';};
+$('btnReset').onclick=()=>{S=newState();drawCharts();};
+$('speed').onchange=e=>{speed=+e.target.value;};
+
+/* ---------- Muskelfasern ---------- */
+const FIB=[];
+(function(){
+  let seed=20240611;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+  const cols=24,rows=18,pts=[];
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    const x=((c+(r%2?0.5:0))/cols)*2-1+1/cols, y=(r/(rows-1))*2-1;
+    if(x*x+y*y<=1.0)pts.push({x:x+(rnd()-.5)*0.03,y:y+(rnd()-.5)*0.04});
+  }
+  const types=[];
+  pts.forEach((_,i)=>{const q=i/pts.length;types.push(q<.5?'I':q<.85?'IIa':'IIx');});
+  for(let i=types.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[types[i],types[j]]=[types[j],types[i]];}
+  const cnt={I:0,IIa:0,IIx:0};types.forEach(t=>cnt[t]++);
+  const seen={I:0,IIa:0,IIx:0};
+  pts.forEach((pt,i)=>{const t=types[i];FIB.push({x:pt.x,y:pt.y,type:t,r:(seen[t]++ +.5)/cnt[t],ph:rnd()*6.28});});
+})();
+function hexA(hex,a){const n=parseInt(hex.slice(1),16);return 'rgba('+(n>>16)+','+((n>>8)&255)+','+(n&255)+','+a+')';}
+function drawFibers(O,time){
+  const {ctx,w,h}=setupCanvas($('fibCanvas'));
+  ctx.clearRect(0,0,w,h);
+  const rx=w*0.47,ry=h*0.47,cx=w/2,cy=h/2;
+  ctx.fillStyle='#0e1626';ctx.beginPath();ctx.ellipse(cx,cy,rx*1.04,ry*1.04,0,0,6.283);ctx.fill();
+  ctx.strokeStyle='#243251';ctx.lineWidth=2;ctx.stroke();
+  const f=effForce(p,O.F);
+  const base=Math.min(2*rx/24,2*ry/17)*0.47;
+  let active=0;
+  FIB.forEach(fb=>{
+    const a=activation(f,threshold(fb.type,fb.r));
+    if(a>0)active++;
+    const col=FT[fb.type].color;
+    const x=cx+fb.x*rx,y=cy+fb.y*ry;
+    const sz=base*(fb.type==='I'?0.92:fb.type==='IIa'?1:1.1);
+    const tw=1+0.07*a*Math.sin(time*(5+a*5)+fb.ph);
+    if(a>0.05){ctx.fillStyle=hexA(col,a*0.28);ctx.beginPath();ctx.arc(x,y,sz*1.5,0,6.283);ctx.fill();}
+    ctx.beginPath();ctx.arc(x,y,sz*tw,0,6.283);
+    ctx.fillStyle=hexA(col,0.14+0.86*a);ctx.fill();
+    ctx.lineWidth=1;ctx.strokeStyle=hexA(col,0.3+0.5*a);ctx.stroke();
+  });
+  $('fibTotal').textContent='· '+Math.round(active/FIB.length*100)+' % aller Fasern aktiv';
+}
+
+const FT_PROPS={
+  I:['Zuckung langsam (~110 ms)','sehr ermüdungsresistent','viele Mitochondrien · viel Myoglobin','Energie: aerob (Fett + KH)'],
+  IIa:['Zuckung schnell (~50 ms)','mittel ermüdbar','mittlere Mitochondrienzahl','Energie: aerob + Glykolyse'],
+  IIx:['Zuckung sehr schnell (~40 ms)','ermüdet in Sekunden bis Minuten','wenige Mitochondrien · viel PCr','Energie: PCr + Glykolyse (Laktat!)']
+};
+(function(){
+  const root=$('fibRows');
+  KEYS.forEach(k=>{
+    const ft=FT[k],d=document.createElement('div');d.className='ft';
+    d.innerHTML='<div class="ft-head"><span class="dot" style="background:'+ft.color+'"></span>'+ft.name+' <small>'+ft.sub+' · '+Math.round(ft.n*100)+' % der Fasern</small></div>'+
+    '<div class="meter">rekrutierte Fasern<div class="bar"><span id="rec_'+k+'" style="background:'+ft.color+';opacity:.65"></span></div><b id="recv_'+k+'"></b></div>'+
+    '<div class="meter">Anteil an der Kraft<div class="bar"><span id="sh_'+k+'" style="background:'+ft.color+'"></span></div><b id="shv_'+k+'"></b></div>'+
+    '<div class="props">'+FT_PROPS[k].map(t=>'<span>'+t+'</span>').join('')+'</div>';
+    root.appendChild(d);
+  });
+})();
+function updateFibers(O){
+  const st=$('forceStack');
+  if(!st.children.length)KEYS.forEach(k=>{const d=document.createElement('div');d.id='fs_'+k;d.style.background=FT[k].color;st.appendChild(d);});
+  KEYS.forEach(k=>{
+    const r=O.rec[k],sh=Math.round(r.share*100);
+    const d=$('fs_'+k);d.style.width=(r.share*100)+'%';d.textContent=sh>=7?sh+' %':'';
+    $('rec_'+k).style.width=(r.rec*100)+'%';$('recv_'+k).textContent=Math.round(r.rec*100)+' %';
+    $('sh_'+k).style.width=(r.share*100)+'%';$('shv_'+k).textContent=sh+' %';
+  });
+}
+
+/* ---------- Energiesysteme ---------- */
+const EN=[
+  {k:'pcr',  name:'Kreatinphosphat (PCr)', col:'#a78bfa'},
+  {k:'glyc', name:'Anaerobe Glykolyse (→ Laktat)', col:'#f472b6'},
+  {k:'carb', name:'Aerob: Kohlenhydrate', col:'#60a5fa'},
+  {k:'fat',  name:'Aerob: Fette', col:'#34d399'}
+];
+(function(){
+  EN.forEach(e=>{const d=document.createElement('div');d.id='es_'+e.k;d.style.background=e.col;$('energyStack').appendChild(d);
+    const s=document.createElement('span');s.innerHTML='<i style="background:'+e.col+'"></i>'+e.name;$('energyLegend').appendChild(s);});
+})();
+function updateEnergy(O){
+  EN.forEach(e=>{const v=O.sh[e.k]*100,d=$('es_'+e.k);d.style.width=v+'%';d.textContent=v>=6?Math.round(v)+' %':'';});
+  $('energyNums').innerHTML='ATP-Umsatz: <b style="color:var(--text)">'+fmt(O.supply/6,1)+'×</b> Ruhewert · Bedarf: <b style="color:var(--text)">'+fmt(O.dem/6,1)+'×</b><br>Aerobe Kapazität aktuell: '+Math.round(O.cap)+' % von VO₂max (sinkt bei Azidose / leerem Glykogen)';
+  const w=$('warn');
+  if(O.unmet>3){w.style.display='block';w.innerHTML='<b>Leistungsabfall:</b> Der ATP-Bedarf wird nur zu '+Math.round(O.powerFrac*100)+' % gedeckt – PCr erschöpft bzw. Glykolyse durch Azidose gehemmt. Die Belastung ist so nicht haltbar.';}
+  else w.style.display='none';
+}
+
+/* ---------- Charts ---------- */
+function setupCanvas(c){
+  const dpr=Math.min(2,window.devicePixelRatio||1),w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}
+  const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);return {ctx,w,h};
+}
+function niceStep(range){const c=[10,30,60,120,300,600,900,1800,3600];return c.find(s=>range/s<=6)||3600;}
+function axesX(ctx,L,T,W,H,tmax){
+  ctx.fillStyle='#8fa3c4';ctx.font='11px system-ui';ctx.textAlign='center';ctx.strokeStyle='#1f2b45';ctx.lineWidth=1;
+  const st=niceStep(tmax);
+  for(let t=0;t<=tmax;t+=st){const x=L+t/tmax*W;ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,T+H);ctx.stroke();ctx.fillText(mmss(t),x,T+H+14);}
+}
+function drawChartStack(){
+  const {ctx,w,h}=setupCanvas($('chartStack'));ctx.clearRect(0,0,w,h);
+  const L=34,R=8,T=8,B=22,W=w-L-R,H=h-T-B,tmax=Math.max(120,S.t);
+  axesX(ctx,L,T,W,H,tmax);
+  ctx.textAlign='right';ctx.fillStyle='#8fa3c4';
+  [0,50,100].forEach(v=>{const y=T+H-v/100*H;ctx.fillText(v+'%',L-4,y+4);ctx.strokeStyle='#1f2b45';ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+W,y);ctx.stroke();});
+  const hs=S.hist;if(hs.length<2)return;
+  const order=['fat','carb','glyc','pcr'],col={fat:'#34d399',carb:'#60a5fa',glyc:'#f472b6',pcr:'#a78bfa'};
+  const X=t=>L+t/tmax*W,Y=v=>T+H-v*H;
+  let base=hs.map(()=>0);
+  order.forEach(k=>{
+    const top=hs.map((s,i)=>base[i]+s.sh[k]);
+    ctx.beginPath();hs.forEach((s,i)=>{const x=X(s.t),y=Y(top[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    for(let i=hs.length-1;i>=0;i--)ctx.lineTo(X(hs[i].t),Y(base[i]));
+    ctx.closePath();ctx.fillStyle=col[k];ctx.globalAlpha=.85;ctx.fill();ctx.globalAlpha=1;base=top;
+  });
+  ctx.setLineDash([5,4]);ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.beginPath();
+  hs.forEach((s,i)=>{const x=X(s.t),y=Y(s.p);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();ctx.setLineDash([]);
+}
+function drawChartLines(){
+  const {ctx,w,h}=setupCanvas($('chartLines'));ctx.clearRect(0,0,w,h);
+  const L=36,R=36,T=8,B=22,W=w-L-R,H=h-T-B,tmax=Math.max(120,S.t);
+  const hs=S.hist;let lmax=12;hs.forEach(s=>{lmax=Math.max(lmax,s.lac);});lmax=Math.ceil(lmax/4)*4;
+  axesX(ctx,L,T,W,H,tmax);
+  ctx.font='11px system-ui';
+  for(let i=0;i<=4;i++){const y=T+H-i/4*H;ctx.strokeStyle='#1f2b45';ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+W,y);ctx.stroke();
+    ctx.textAlign='right';ctx.fillStyle='#f472b6';ctx.fillText(Math.round(i/4*lmax),L-4,y+4);
+    ctx.textAlign='left';ctx.fillStyle='#8fa3c4';ctx.fillText(i*25+'%',L+W+4,y+4);}
+  if(hs.length<2)return;
+  const X=t=>L+t/tmax*W;
+  const line=(fn,col,dash)=>{ctx.beginPath();hs.forEach((s,i)=>{const x=X(s.t),y=fn(s);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.setLineDash(dash||[]);ctx.strokeStyle=col;ctx.lineWidth=dash?1.5:2.2;ctx.stroke();ctx.setLineDash([]);};
+  line(s=>T+H-s.p*H,'#e6edf8',[5,4]);
+  line(s=>T+H-s.gly/100*H,'#60a5fa');
+  line(s=>T+H-s.pcr/100*H,'#a78bfa');
+  line(s=>T+H-s.lac/lmax*H,'#f472b6');
+}
+function drawCharts(){drawChartStack();drawChartLines();}
+function sample(O){
+  S.hAcc+=1;
+  // hAcc zählt Simulationssekunden (siehe Hauptschleife)
+}
+
+/* ---------- Kacheln ---------- */
+const TILES=[
+ {l:'Laktat',u:'mmol/L',c:'#f472b6',g:(O,S)=>S.lac,f:v=>fmt(v,1),b:v=>v/20,n:'Entsteht bei hoher glykolytischer Flussrate; wird in Typ-I-Fasern, Herz und Leber wieder verwertet.'},
+ {l:'pH Muskel',u:'',c:'#fb7185',g:(O)=>O.pH,f:v=>fmt(v,2),b:v=>(7.1-v)/0.7,n:'Fällt durch H⁺ – hemmt Glykolyse-Enzyme und Kraftentwicklung (Balken = Azidose).'},
+ {l:'H⁺-Konzentration',u:'nmol/L',c:'#fb7185',g:(O)=>Math.pow(10,9-O.pH),f:v=>Math.round(v)+'',b:v=>(v-80)/(450-80),n:'Protonen aus ATP-Spaltung und Glykolyse; werden gepuffert und exportiert.'},
+ {l:'Kreatinphosphat',u:'% Ruhe',c:'#a78bfa',g:(O,S)=>S.pcr*100,f:v=>Math.round(v)+'',b:v=>v/100,n:'Sofortspeicher: PCr + ADP → Kreatin + ATP. Reicht nur wenige Sekunden.'},
+ {l:'Freies Kreatin',u:'% Pool',c:'#a78bfa',g:(O,S)=>(1-S.pcr)*100,f:v=>Math.round(v)+'',b:v=>v/100,n:'Spaltprodukt von PCr; wird in Erholungsphasen aerob wieder phosphoryliert.'},
+ {l:'ATP',u:'% Ruhe',c:'#fbbf24',g:(O,S)=>100-25*Math.pow(1-S.pcr,2),f:v=>Math.round(v)+'',b:v=>v/100,n:'Bleibt dank Pufferung erstaunlich konstant – das ist das Ziel aller Systeme.'},
+ {l:'Anorg. Phosphat (Pᵢ)',u:'mmol/L',c:'#c084fc',g:(O,S)=>3+25*Math.pow(1-S.pcr,1.2),f:v=>fmt(v,1),b:v=>(v-3)/25,n:'Aus PCr- und ATP-Spaltung; Pᵢ ist ein Hauptfaktor der Muskelermüdung.'},
+ {l:'Freies ADP',u:'µmol/L',c:'#fbbf24',g:(O,S)=>40+300*Math.pow(1-S.pcr,1.5),f:v=>Math.round(v)+'',b:v=>(v-40)/300,n:'Steigendes ADP/AMP aktiviert Glykolyse und Mitochondrien (Stellgröße).'},
+ {l:'Muskelglykogen',u:'% gefüllt',c:'#60a5fa',g:(O,S)=>S.gly*100,f:v=>fmt(v,0),b:v=>v/100,n:'Speicher ~400 g. Unter ~20 % sinkt die Leistung stark („Hungerast“).'},
+ {l:'KH-Verbrauch',u:'g/min',c:'#60a5fa',g:(O)=>O.carbAeroG+O.anG,f:v=>fmt(v,1),b:v=>v/10,n:'Aerob effizient (~32 ATP/Glucose), anaerob verschwenderisch (2–3 ATP).'},
+ {l:'Fettoxidation',u:'g/min',c:'#34d399',g:(O)=>O.fatG,f:v=>fmt(v,2),b:v=>v/0.7,n:'Maximal bei mittlerer Intensität („Fatmax“); bei hoher Intensität zu langsam.'},
+ {l:'O₂-Aufnahme VO₂',u:'L/min',c:'#22d3ee',g:(O)=>O.vo2L,f:v=>fmt(v,2),b:v=>v/4,n:'Steigt mit ~20 s Zeitkonstante – daher das O₂-Defizit zu Beginn.'},
+ {l:'CO₂-Abgabe VCO₂',u:'L/min',c:'#94a3b8',g:(O)=>O.vco2,f:v=>fmt(v,2),b:v=>v/4.6,n:'Aus Citratzyklus und aus der Bikarbonat-Pufferung von Laktat.'},
+ {l:'Respiratorischer Quotient',u:'RQ',c:'#94a3b8',g:(O)=>O.rer,f:v=>fmt(v,2),b:v=>(v-0.7)/0.5,n:'0,7 = reine Fettverbrennung, 1,0 = reine KH-Verbrennung, >1 = Pufferungs-CO₂.'},
+ {l:'Stoffwechselwasser',u:'mL/min',c:'#22d3ee',g:(O)=>O.vo2L*(0.8*O.carbShare+0.56*O.fatShare),f:v=>fmt(v,1),b:v=>v/3.2,n:'Entsteht in der Atmungskette: O₂ + 4 H⁺ + 4 e⁻ → 2 H₂O.'},
+ {l:'Ammoniak (NH₃)',u:'µmol/L',c:'#a3e635',g:(O,S)=>S.amm,f:v=>Math.round(v)+'',b:v=>(v-25)/150,n:'Aus AMP-Desaminierung, v. a. in schnellen Fasern bei Energiemangel.'},
+ {l:'Wärmeproduktion',u:'W',c:'#fb7185',g:(O)=>O.heatW,f:v=>Math.round(v)+'',b:v=>v/2500,n:'Nur ~24 % der chemischen Energie wird zu Bewegung, der Rest ist Wärme.'},
+ {l:'O₂-Defizit / -Schuld',u:'L',c:'#22d3ee',g:(O,S)=>S.o2def,f:v=>fmt(v,1),b:v=>v/8,n:'Nachholbedarf (EPOC): PCr auffüllen, Laktat abbauen, Temperatur senken.'}
+];
+(function(){
+  TILES.forEach((t,i)=>{
+    const d=document.createElement('div');d.className='tile';
+    d.innerHTML='<div class="lbl">'+t.l+'</div><div class="val"><span id="tv'+i+'">–</span><small>'+t.u+'</small></div><div class="bar"><span id="tb'+i+'" style="background:'+t.c+'"></span></div><div class="note">'+t.n+'</div>';
+    $('tiles').appendChild(d);
+  });
+})();
+function updateTiles(O){
+  TILES.forEach((t,i)=>{const v=t.g(O,S);$('tv'+i).textContent=t.f(v);$('tb'+i).style.width=clamp(t.b(v),0,1)*100+'%';});
+  $('kVo2').textContent=Math.round(S.vo2)+' % max';
+  $('kHr').textContent=Math.round(O.hr)+' /min';
+  $('kLac').textContent=fmt(S.lac,1)+' mmol/L';
+  $('kPh').textContent=fmt(O.pH,2);
+  $('kGly').textContent=Math.round(S.gly*100)+' %';
+  $('kPow').textContent=Math.round(O.powerFrac*p*100)+' %';
+  $('clock').textContent=mmss(S.t);
+}
+
+/* ---------- Flussdiagramm ---------- */
+const NS='http://www.w3.org/2000/svg';
+function E(name,attrs,parent){const e=document.createElementNS(NS,name);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+const NODES=[
+ {id:'gly',x:20,y:50,w:150,h:56,t:'Muskelglykogen',s:'(C₆H₁₀O₅)ₙ',c:'#60a5fa',v:(O,S)=>fmt(S.gly*100,0)+' % gefüllt',a:(O,F)=>F.gly_in},
+ {id:'glu',x:20,y:130,w:150,h:56,t:'Blutglukose',s:'C₆H₁₂O₆ · Leber',c:'#60a5fa',v:(O,S)=>'',a:(O,F)=>F.glu_in},
+ {id:'fat',x:20,y:350,w:150,h:60,t:'Fettsäuren',s:'Blut-FFA · IMTG',c:'#34d399',v:(O)=>fmt(O.fatG,2)+' g/min',a:(O,F)=>F.fat},
+ {id:'glycolysis',x:210,y:70,w:130,h:62,t:'Glykolyse',s:'Glukose → 2 Pyruvat',c:'#60a5fa',v:(O)=>fmt(O.carbAeroG+O.anG,1)+' g/min',a:(O,F)=>F.glycolysis},
+ {id:'pyr',x:420,y:70,w:110,h:62,t:'Pyruvat',s:'C₃H₄O₃',c:'#60a5fa',v:()=>'',a:(O,F)=>F.glycolysis},
+ {id:'lac',x:420,y:200,w:110,h:62,t:'Laktat + H⁺',s:'C₃H₅O₃⁻',c:'#f472b6',v:(O,S)=>fmt(S.lac,1)+' mmol/L',a:(O,F)=>Math.max(F.pyr_lac,F.lac_pyr)},
+ {id:'exp',x:210,y:200,w:150,h:62,t:'Laktat-Export',s:'→ Blut · Herz · Typ I',c:'#f472b6',v:()=>'',a:(O,F)=>F.lac_exp},
+ {id:'pcr',x:240,y:296,w:160,h:60,t:'Kreatinphosphat',s:'PCr + ADP → Cr + ATP',c:'#a78bfa',v:(O,S)=>Math.round(S.pcr*100)+' % Ruhe',a:(O,F)=>F.pcr_atp},
+ {id:'acoa',x:640,y:70,w:110,h:50,t:'Acetyl-CoA',s:'Essigsäure-Rest',c:'#a3e635',v:()=>'',a:(O,F)=>F.acoa_cit},
+ {id:'cit',x:790,y:70,w:110,h:50,t:'Citratzyklus',s:'→ CO₂ + NADH',c:'#a3e635',v:()=>'',a:(O,F)=>F.acoa_cit},
+ {id:'box',x:640,y:170,w:110,h:50,t:'β-Oxidation',s:'FS → Acetyl-CoA',c:'#34d399',v:()=>'',a:(O,F)=>F.fat},
+ {id:'resp',x:690,y:300,w:170,h:60,t:'Atmungskette',s:'NADH + O₂ → H₂O + ATP',c:'#c084fc',v:(O,S)=>Math.round(S.vo2)+' % VO₂max',a:(O,F)=>F.res_atp},
+ {id:'o2',x:745,y:430,w:100,h:50,t:'O₂ aus Blut',s:'',c:'#22d3ee',v:(O)=>fmt(O.vo2L,2)+' L/min',a:(O,F)=>F.o2},
+ {id:'h2o',x:870,y:430,w:100,h:50,t:'H₂O',s:'Stoffw.-Wasser',c:'#22d3ee',v:()=>'',a:(O,F)=>F.o2},
+ {id:'co2',x:950,y:34,w:120,h:56,t:'CO₂ → Lunge',s:'',c:'#94a3b8',v:(O)=>fmt(O.vco2,2)+' L/min',a:(O,F)=>F.co2},
+ {id:'atp',x:470,y:520,w:160,h:60,t:'ATP',s:'Adenosintriphosphat',c:'#fbbf24',v:(O)=>fmt(O.supply/6,1)+'× Ruhe-Umsatz',a:(O,F)=>F.atp_con},
+ {id:'con',x:700,y:520,w:180,h:60,t:'Muskelkontraktion',s:'Aktin–Myosin · Ca²⁺-Pumpe',c:'#e6edf8',v:()=>'',a:(O,F)=>F.atp_con},
+ {id:'heat',x:940,y:520,w:130,h:60,t:'Wärme',s:'~76 % der Energie',c:'#fb7185',v:(O)=>Math.round(O.heatW)+' W',a:(O,F)=>F.heat}
+];
+const PATHS=[
+ {id:'gly_g',d:'M170,78 C192,78 195,92 210,96',c:'#60a5fa',f:F=>F.gly_in},
+ {id:'glu_g',d:'M170,158 C195,158 195,112 210,108',c:'#60a5fa',f:F=>F.glu_in},
+ {id:'g_pyr',d:'M340,101 L420,101',c:'#60a5fa',f:F=>F.glycolysis},
+ {id:'pyr_lac',d:'M455,132 L455,200',c:'#f472b6',f:F=>F.pyr_lac},
+ {id:'lac_pyr',d:'M497,200 L497,132',c:'#f472b6',f:F=>F.lac_pyr},
+ {id:'lac_exp',d:'M420,231 L360,231',c:'#f472b6',f:F=>F.lac_exp},
+ {id:'pyr_acoa',d:'M530,96 C585,96 600,92 640,92',c:'#60a5fa',f:F=>F.pyr_acoa},
+ {id:'fat_box',d:'M170,380 C430,380 480,195 640,195',c:'#34d399',f:F=>F.fat},
+ {id:'box_acoa',d:'M695,170 L695,120',c:'#34d399',f:F=>F.fat},
+ {id:'acoa_cit',d:'M750,95 L790,95',c:'#a3e635',f:F=>F.acoa_cit},
+ {id:'cit_resp',d:'M845,120 C845,200 800,260 790,300',c:'#c084fc',f:F=>F.acoa_cit},
+ {id:'o2_resp',d:'M795,430 L795,360',c:'#22d3ee',f:F=>F.o2},
+ {id:'resp_h2o',d:'M850,360 C860,395 900,405 915,430',c:'#22d3ee',f:F=>F.o2},
+ {id:'cit_co2',d:'M900,88 C925,88 930,65 950,65',c:'#94a3b8',f:F=>F.co2},
+ {id:'resp_atp',d:'M712,360 C690,440 620,480 596,520',c:'#fbbf24',f:F=>F.res_atp},
+ {id:'pcr_atp',d:'M320,356 C320,450 440,510 470,548',c:'#a78bfa',f:F=>F.pcr_atp},
+ {id:'glyc_atp',d:'M226,132 C170,290 180,540 470,565',c:'#f472b6',f:F=>F.glyc_atp},
+ {id:'atp_con',d:'M630,550 L700,550',c:'#fbbf24',f:F=>F.atp_con},
+ {id:'con_heat',d:'M880,550 L940,550',c:'#fb7185',f:F=>F.heat}
+];
+const PN=14;
+(function buildFlow(){
+  const svg=$('flow');
+  const defs=E('defs',{},svg);
+  const mk=E('marker',{id:'arr',viewBox:'0 0 10 10',refX:'8',refY:'5',markerWidth:'7',markerHeight:'7',markerUnits:'userSpaceOnUse',orient:'auto-start-reverse'},defs);
+  E('path',{d:'M0,0 L10,5 L0,10 z',fill:'#6f86ab'},mk);
+  E('rect',{x:190,y:18,width:410,height:350,rx:16,fill:'#111c33',stroke:'#2a3a5e','stroke-dasharray':'6 5'},svg);
+  E('text',{x:204,y:36,fill:'#6f86ab','font-size':12},svg).textContent='Zytosol (Sarkoplasma)';
+  E('rect',{x:620,y:18,width:310,height:395,rx:16,fill:'#171a35',stroke:'#4b3b86','stroke-dasharray':'6 5'},svg);
+  E('text',{x:634,y:36,fill:'#8b7bd0','font-size':12},svg).textContent='Mitochondrium';
+  PATHS.forEach(pt=>{
+    pt.base=E('path',{d:pt.d,fill:'none',stroke:pt.c,'stroke-opacity':.22,'stroke-linecap':'round','marker-end':'url(#arr)'},svg);
+    pt.len=pt.base.getTotalLength();
+    pt.dots=[];
+    for(let i=0;i<PN;i++){const c=E('circle',{r:3,fill:pt.c,opacity:0},svg);pt.dots.push({el:c,ph:(i+Math.random()*.4)/PN});}
+  });
+  NODES.forEach(n=>{
+    n.rect=E('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:10,fill:'#17233b',stroke:n.c,'stroke-width':1.5},svg);
+    n.glow=E('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:10,fill:n.c,'fill-opacity':0},svg);
+    E('text',{x:n.x+n.w/2,y:n.y+19,'text-anchor':'middle',fill:'#e6edf8','font-size':13,'font-weight':700},svg).textContent=n.t;
+    if(n.s)E('text',{x:n.x+n.w/2,y:n.y+34,'text-anchor':'middle',fill:'#8fa3c4','font-size':10.5},svg).textContent=n.s;
+    n.val=E('text',{x:n.x+n.w/2,y:n.y+n.h-7,'text-anchor':'middle',fill:n.c,'font-size':12,'font-weight':700},svg);
+  });
+})();
+function fluxes(O){
+  const carbTot=O.carbAeroG+O.anG, bf=0.15+0.35*(1-S.gly), cl=x=>clamp(x,0,1.2);
+  return {
+    gly_in:cl(carbTot*(1-bf)/8), glu_in:cl(carbTot*bf/8), glycolysis:cl(carbTot/8),
+    pyr_lac:cl(O.lacProd/0.12), lac_pyr:cl(O.lacClr/0.12), lac_exp:cl(S.lac/16),
+    pyr_acoa:cl(O.carbAeroG/5.5), fat:cl(O.fatG/1.0), acoa_cit:cl(O.aero/100),
+    res_atp:cl(O.aero/100), o2:cl(S.vo2/100), co2:cl(O.vco2/4),
+    pcr_atp:cl(O.pcrRate/160), glyc_atp:cl(O.glyc/150), atp_con:cl(O.supply/150), heat:cl(O.heatW/1500)
+  };
+}
+function updateFlow(O,rdt,run){
+  const F=fluxes(O);
+  PATHS.forEach(pt=>{
+    const f=pt.f(F),sq=Math.sqrt(f);
+    pt.base.setAttribute('stroke-width',(1.5+9*sq).toFixed(2));
+    pt.base.setAttribute('stroke-opacity',(0.15+0.25*sq).toFixed(2));
+    const n=f<0.005?0:Math.max(1,Math.round(PN*sq));
+    const sp=0.10+0.30*sq,r=2.4+1.6*sq;
+    pt.dots.forEach((d,i)=>{
+      if(run)d.ph=(d.ph+rdt*sp)%1;
+      if(i<n){const q=pt.base.getPointAtLength(d.ph*pt.len);d.el.setAttribute('cx',q.x.toFixed(1));d.el.setAttribute('cy',q.y.toFixed(1));d.el.setAttribute('r',r.toFixed(1));d.el.setAttribute('opacity',.95);}
+      else d.el.setAttribute('opacity',0);
+    });
+  });
+  NODES.forEach(n=>{
+    const a=clamp(n.a(O,F),0,1),sq=Math.sqrt(a);
+    n.glow.setAttribute('fill-opacity',(0.05+0.35*sq).toFixed(2));
+    n.rect.setAttribute('stroke-width',(1.2+2.4*sq).toFixed(1));
+    n.val.textContent=n.v(O,S);
+  });
+}
+
+/* ---------- Erklärtext ---------- */
+function explain(O){
+  const z=zoneOf(p),L=[];
+  const pc=k=>Math.round(O.rec[k].share*100);
+  L.push('<b>Fasern:</b> Typ I liefern '+pc('I')+' % der Kraft, Typ IIa '+pc('IIa')+' %, Typ IIx '+pc('IIx')+' %. '+
+    (p<0.3?'Bei niedriger Kraft reichen die kleinen, ermüdungsresistenten Motoneurone der Typ-I-Fasern (Größenprinzip).':
+     p<0.6?'Mit steigender Kraft kommen die größeren IIa-Einheiten dazu – sie sind schneller, brauchen aber mehr Glykolyse.':
+     p<0.85?'IIa sind weitgehend rekrutiert, IIx werden zugeschaltet: höhere Kraft, aber viel Laktat und schnelle Ermüdung.':
+     'Nahezu alle Fasern sind aktiv; die großen IIx-Einheiten erzeugen die Spitzenkraft und verbrauchen PCr und Glykogen am schnellsten.')+
+    (O.F>0.25?' Ermüdung erzwingt zusätzliche Rekrutierung schneller Fasern.':''));
+  L.push('<b>Energie:</b> '+Math.round(O.sh.fat*100)+' % Fett, '+Math.round(O.sh.carb*100)+' % aerob aus Kohlenhydraten, '+Math.round(O.sh.glyc*100)+' % anaerobe Glykolyse, '+Math.round(O.sh.pcr*100)+' % PCr. '+
+    (O.sh.fat>0.45?'Hohe Fettoxidation – effizient, aber der O₂-Verbrauch pro ATP ist höher.':O.sh.glyc+O.sh.pcr>0.3?'Der anaerobe Anteil ist groß: schnell verfügbar, aber begrenzt und mit Nebenprodukten (Laktat, H⁺, Pᵢ, NH₃).':'Mit steigender Intensität verschiebt sich die Verbrennung von Fett zu Kohlenhydraten (Crossover).'));
+  if(S.vo2<O.dem-3&&S.t<240)L.push('<b>O₂-Defizit:</b> Die Sauerstoffaufnahme hinkt dem Bedarf hinterher (Zeitkonstante ~20 s). Die Lücke füllen PCr und anaerobe Glykolyse – deshalb steigen Laktat und Pᵢ zu Beginn kurz an.');
+  if(S.vo2>O.dem+3)L.push('<b>Erholung:</b> VO₂ liegt über dem Bedarf (O₂-Schuld, EPOC): PCr wird neu synthetisiert, Laktat oxidiert, Wärme abgegeben.');
+  if(S.lac<2)L.push('<b>Laktat ('+fmt(S.lac,1)+' mmol/L):</b> Produktion und Abbau sind im Gleichgewicht; Laktat dient hier als Brennstoff (Laktat-Shuttle zwischen schnellen und langsamen Fasern).');
+  else if(S.lac<5)L.push('<b>Laktat ('+fmt(S.lac,1)+' mmol/L):</b> Im Übergangsbereich der Laktatschwelle – Abbau (Typ I, Herz, Leber) kommt gerade noch hinterher.');
+  else L.push('<b>Laktat ('+fmt(S.lac,1)+' mmol/L), pH '+fmt(O.pH,2)+':</b> Produktion übersteigt Abbau. Zusammen mit H⁺ und Pᵢ hemmt das Glykolyse-Enzyme und die Kraftentwicklung – die Belastung ist zeitlich begrenzt.');
+  if(S.pcr<0.45)L.push('<b>PCr-Speicher niedrig ('+Math.round(S.pcr*100)+' %):</b> Der Sofort-Puffer ist fast aufgebraucht; die Leistungsspitze ist vorbei.');
+  if(S.gly<0.25)L.push('<b>Glykogen niedrig ('+Math.round(S.gly*100)+' %):</b> Kohlenhydrate werden knapp, die aerobe Kapazität sinkt, der Fettanteil steigt („Hungerast“).');
+  if(O.unmet>3)L.push('<b>Leistungsabfall:</b> Nur '+Math.round(O.powerFrac*100)+' % des Bedarfs lässt sich noch decken.');
+  $('explain').innerHTML=L.map(x=>'<li>'+x+'</li>').join('');
+}
+
+/* ---------- Hauptschleife ---------- */
+let last=performance.now();
+function frame(now){
+  const rdt=Math.min(0.1,(now-last)/1000);last=now;
+  if(playing){
+    let sim=rdt*speed;
+    while(sim>1e-6){
+      const d=Math.min(0.5,sim);
+      const O=stepModel(S,p,d);
+      S.hAcc+=d;
+      if(S.hAcc>=S.hInt){
+        S.hAcc-=S.hInt;
+        S.hist.push({t:S.t,p:p,sh:{...O.sh},lac:S.lac,pcr:S.pcr*100,gly:S.gly*100});
+        if(S.hist.length>3600){S.hist=S.hist.filter((_,i)=>i%2===0);S.hInt*=2;}
+      }
+      sim-=d;
+    }
+  }
+  const O=compute(S,p);
+  frameN++;
+  drawFibers(O,now/1000);
+  updateFlow(O,rdt,playing);
+  if(frameN%3===0){updateFibers(O);updateEnergy(O);updateTiles(O);}
+  if(frameN%8===0){drawCharts();}
+  if(frameN%20===0)explain(O);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__dbg={get S(){return S;},set p(v){p=v;},compute:()=>compute(S,p)};
+</script>
+</body>
+</html>
