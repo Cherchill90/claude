@@ -7,7 +7,7 @@ const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1);
   const page = await browser.newPage();
   page.on("pageerror", (e) => { console.error("PAGE ERROR", e); process.exit(1); });
   await page.goto("http://127.0.0.1:8799/");
-  await page.waitForFunction(() => document.querySelectorAll("#modelSelect option").length === 2);
+  await page.waitForFunction(() => document.querySelectorAll("#modelSelect option").length === 3);
   assert(true, "Modelle geladen");
   await page.selectOption("#modelSelect", "mock-tools:latest");
 
@@ -55,10 +55,29 @@ const assert = (c, m) => { if (!c) { console.error("FAIL:", m); process.exit(1);
   await page.waitForFunction(() => document.body.innerText.includes("tools=nein") && document.querySelector("#status").textContent.includes("ohne Werkzeuge"));
   assert(true, "Fallback ohne Werkzeuge");
 
+  // 6b) Bilder: großes Foto OHNE Typ-Angabe (wie HEIC im WebView) und Vision-Prüfung
+  const big = require("fs").readFileSync(process.env.BIG_IMG);
+  await page.click("#newChat");
+  await page.selectOption("#modelSelect", "mock-tools:latest");
+  await page.setInputFiles("#fileInput", { name: "IMG_0001.png", mimeType: "", buffer: big });
+  await page.waitForSelector("#attachments .chip");
+  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("kann keine Bilder sehen"));
+  assert(true, "Warnung bei Modell ohne Vision");
+  await page.fill("#input", "Was ist das?");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  assert((await page.$$(".msg.user")).length === 0, "Senden mit Bild an Nicht-Vision-Modell blockiert");
+  await page.selectOption("#modelSelect", "mock-vision:latest");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.body.innerText.includes("Ich sehe 1 Bild"));
+  const m = (await page.innerText("#messages")).match(/Größe (\d+) Zeichen/);
+  assert(m && +m[1] < 2000000, `Bild verkleinert (${m && m[1]} Zeichen statt ${Math.round(big.length * 1.37)})`);
+  assert(await page.$(".msg.user img.att"), "Bild in der Nachricht sichtbar");
+
   // 7) Verlauf bleibt nach Reload erhalten
   await page.reload();
   await page.waitForSelector("#chatList li");
-  assert((await page.$$("#chatList li")).length === 2, "Chats nach Reload gespeichert");
+  assert((await page.$$("#chatList li")).length === 3, "Chats nach Reload gespeichert");
 
   // 8) API ohne Token abgelehnt
   const status = await page.evaluate(() => fetch("/api/tool", { method: "POST", body: JSON.stringify({ name: "run_command", arguments: { command: "echo x" }, approved: true }) }).then((r) => r.status));

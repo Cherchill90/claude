@@ -332,6 +332,10 @@ async function send() {
   const text = $("#input").value.trim();
   if (!text && !pendingAttachments.length) return;
   if (!state.model) { setStatus("Kein Modell ausgewählt", true); return; }
+  if (pendingAttachments.some((a) => a.kind === "image")) {
+    await loadCaps(state.model);
+    if (modelHasVision() === false) { setStatus(`⚠ „${state.model}“ kann keine Bilder sehen. Wähle ein Vision-Modell (z. B. gemma3, qwen2.5vl, llava) oder entferne das Bild.`, true); return; }
+  }
   let chat = current(); if (!chat) { newChat(); chat = current(); }
   const textFiles = pendingAttachments.filter((a) => a.kind === "text");
   const images = pendingAttachments.filter((a) => a.kind === "image").map((a) => a.data);
@@ -355,18 +359,54 @@ function renderAttachments() {
     chip.appendChild(x); box.appendChild(chip);
   });
 }
+const IMG_EXT = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif|avif)$/i;
+const isImage = (f) => f.type.startsWith("image/") || IMG_EXT.test(f.name);
+
+// Bild laden, auf max. 1568 px verkleinern und als JPEG kodieren (kleiner, schneller, HEIC wird mitgewandelt)
+async function prepareImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error("Bild konnte nicht gelesen werden")); i.src = url;
+    });
+    const max = 1568, scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.88).split(",")[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+
 function addFiles(files) {
   for (const f of files) {
-    const r = new FileReader();
-    if (f.type.startsWith("image/")) {
-      r.onload = () => { pendingAttachments.push({ kind: "image", name: f.name, data: r.result.split(",")[1] }); renderAttachments(); };
-      r.readAsDataURL(f);
-    } else {
-      if (f.size > 2_000_000) { setStatus(`${f.name} ist zu groß (max. 2 MB). Tipp: Lass das Modell die Datei mit read_file lesen.`, true); continue; }
-      r.onload = () => { pendingAttachments.push({ kind: "text", name: f.name, data: r.result }); renderAttachments(); };
-      r.readAsText(f);
+    if (isImage(f)) {
+      prepareImage(f).then((data) => {
+        pendingAttachments.push({ kind: "image", name: f.name, data }); renderAttachments(); checkVision();
+      }).catch((e) => setStatus(`${f.name}: ${e.message}. Tipp: Foto als JPEG/PNG exportieren.`, true));
+      continue;
     }
+    if (f.size > 2_000_000) { setStatus(`${f.name} ist zu groß (max. 2 MB). Tipp: Lass das Modell die Datei mit read_file lesen.`, true); continue; }
+    const r = new FileReader();
+    r.onload = () => {
+      if (/\u0000/.test(r.result.slice(0, 4096))) { setStatus(`${f.name} ist keine Textdatei und kann nicht angehängt werden.`, true); return; }
+      pendingAttachments.push({ kind: "text", name: f.name, data: r.result }); renderAttachments();
+    };
+    r.readAsText(f);
   }
+}
+
+// ------------------------------------------------------------------ Bild-Fähigkeit des Modells
+const caps = {};
+async function loadCaps(model) {
+  if (!model || model in caps) return;
+  const r = await apiJson("/api/show", { model });
+  caps[model] = Array.isArray(r.capabilities) ? r.capabilities : null;
+}
+function modelHasVision() { const c = caps[state.model]; return c ? c.includes("vision") : null; }
+async function checkVision() {
+  await loadCaps(state.model);
+  const hasImg = pendingAttachments.some((a) => a.kind === "image");
+  if (hasImg && modelHasVision() === false) setStatus(`⚠ „${state.model}“ kann keine Bilder sehen. Wähle ein Vision-Modell (z. B. gemma3, qwen2.5vl, llava).`, true);
 }
 
 // ------------------------------------------------------------------ settings
@@ -405,7 +445,7 @@ $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shi
 $("#input").addEventListener("input", autoGrow);
 $("#stopBtn").onclick = () => abortCtrl?.abort();
 $("#newChat").onclick = () => { if (!busy) newChat(); };
-$("#modelSelect").onchange = (e) => { state.model = e.target.value; saveState(); };
+$("#modelSelect").onchange = (e) => { state.model = e.target.value; saveState(); checkVision(); };
 $("#toolsToggle").checked = state.settings.tools;
 $("#thinkToggle").checked = state.settings.think;
 $("#toolsToggle").onchange = (e) => { state.settings.tools = e.target.checked; saveState(); };
@@ -414,6 +454,7 @@ $("#fileInput").onchange = (e) => { addFiles(e.target.files); e.target.value = "
 $("#openSettings").onclick = openSettings;
 $("#saveSettings").onclick = saveSettings;
 $("#cancelSettings").onclick = () => $("#settingsDialog").close();
+$("#input").addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
 

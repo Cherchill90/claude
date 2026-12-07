@@ -440,6 +440,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/config":
             return self._json(save_config(body))
 
+        if path == "/api/show":
+            try:
+                with self._ollama("/api/show", {"model": body.get("model", "")}, timeout=15) as r:
+                    info = json.loads(r.read())
+                return self._json({"capabilities": info.get("capabilities")})
+            except Exception as e:  # noqa: BLE001
+                return self._json({"capabilities": None, "error": str(e)})
+
         if path == "/api/tool":
             res = execute_tool(body.get("name", ""), body.get("arguments") or {}, bool(body.get("approved")))
             return self._json(res)

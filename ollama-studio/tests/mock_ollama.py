@@ -18,11 +18,18 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/tags":
-            return self._send({"models": [{"name": "mock-tools:latest"}, {"name": "mock-notools:latest"}]})
+            return self._send({"models": [{"name": "mock-tools:latest"}, {"name": "mock-notools:latest"}, {"name": "mock-vision:latest"}]})
         self._send({"error": "nf"}, 404)
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show":
+            caps = ["completion", "vision"] if "vision" in body["model"] else ["completion", "tools"]
+            return self._send({"capabilities": caps})
+        imgs = sum(len(m.get("images", [])) for m in body["messages"])
+        if imgs:
+            sizes = [len(i) for m in body["messages"] for i in m.get("images", [])]
+            return self._stream(body, [f"Ich sehe {imgs} Bild(er), Größe {max(sizes)} Zeichen."])
         if body["model"].startswith("mock-notools") and body.get("tools"):
             return self._send({"error": f"registry.ollama.ai/library/{body['model']} does not support tools"}, 400)
         last = body["messages"][-1]
@@ -38,6 +45,12 @@ class H(BaseHTTPRequestHandler):
         else:
             for w in ["Hallo! ", "Das ist ", "eine **Testantwort** ", f"(tools={'ja' if body.get('tools') else 'nein'})."]:
                 chunks.append({"message": {"role": "assistant", "content": w}})
+        self._emit(body, chunks)
+
+    def _stream(self, body, words):
+        self._emit(body, [{"message": {"role": "assistant", "content": w}} for w in words])
+
+    def _emit(self, body, chunks):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.end_headers()
