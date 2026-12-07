@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS races(
   id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, name TEXT, sport TEXT, priority TEXT,
   duration_h REAL, tss REAL, notes TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS macrocycles(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phase TEXT, start TEXT, end TEXT, goal TEXT DEFAULT '', notes TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS wellness(
   date TEXT PRIMARY KEY, sleep_s INTEGER, deep_s INTEGER, light_s INTEGER, rem_s INTEGER, awake_s INTEGER,
   sleep_score REAL, hrv_night REAL, hrv_week REAL, hrv_status TEXT, hrv_low REAL, hrv_high REAL,
@@ -42,7 +44,7 @@ CREATE TABLE IF NOT EXISTS planned(
 """
 
 DEFAULT_SETTINGS = {"sex": "m", "max_hr": "190", "rest_hr": "50", "crank_mm": "172.5",
-                    "ctl_tau": "42", "atl_tau": "7", "strength_experience": "Einsteiger", "hf_max": "", "lt1_hr": "", "lt2_hr": "", "other_sports_load": "ja"}
+                    "ctl_tau": "42", "atl_tau": "7", "strength_experience": "Einsteiger", "hf_max": "", "lt1_hr": "", "lt2_hr": "", "rule_decisions": "{}", "other_sports_load": "ja"}
 
 
 MIGRATIONS = {"workouts": [("ngp", "REAL"), ("avg_speed", "REAL"), ("smm", "TEXT")],
@@ -258,6 +260,37 @@ def add_race(day: str, name: str, sport="Cycling", priority="B", duration_h=None
 def delete_race(rid: int) -> None:
     with connect() as c:
         c.execute("DELETE FROM races WHERE id=?", (rid,))
+
+
+# ---- Makrozyklen (Phasen der Saisonplanung) ----------------------------------
+def macros_df() -> pd.DataFrame:
+    with connect() as c:
+        return pd.read_sql("SELECT * FROM macrocycles ORDER BY start", c)
+
+
+def add_macro(name: str, phase: str, start: str, end: str, goal: str = "", notes: str = "") -> None:
+    with connect() as c:
+        c.execute("INSERT INTO macrocycles(name,phase,start,end,goal,notes) VALUES(?,?,?,?,?,?)", (name, phase, start, end, goal, notes))
+
+
+def update_macro(mid: int, **fields) -> None:
+    ok = {k: v for k, v in fields.items() if k in ("name", "phase", "start", "end", "goal", "notes")}
+    if ok:
+        with connect() as c:
+            c.execute(f"UPDATE macrocycles SET {', '.join(k + '=?' for k in ok)} WHERE id=?", (*ok.values(), mid))
+
+
+def delete_macro(mid: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM macrocycles WHERE id=?", (mid,))
+
+
+def replace_macros(rows: list[dict]) -> None:
+    """Alle Makrozyklen durch `rows` ersetzen (z. B. nach „Vorschlag übernehmen“)."""
+    with connect() as c:
+        c.execute("DELETE FROM macrocycles")
+        c.executemany("INSERT INTO macrocycles(name,phase,start,end,goal,notes) VALUES(?,?,?,?,?,?)",
+                      [(r["name"], r["phase"], r["start"], r["end"], r.get("goal", ""), r.get("notes", "")) for r in rows])
 
 
 # ---- Erholung (Schlaf/HRV) --------------------------------------------------

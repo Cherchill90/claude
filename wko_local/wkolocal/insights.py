@@ -501,6 +501,10 @@ Die PMC-Prognose zeigt Fitness (CTL) und Form (TSB) am Renntag – abhängig von
 **So geht's:** Einheiten aus der Bibliothek (links) auf einen Tag im Kalender ziehen – oder Tag anklicken und „+“ drücken. Eine Einheit im Kalender anklicken, um Datum, Dauer, Intensität (TSS/h) oder Intervalle anzupassen; der TSS wird sofort neu berechnet. Der Plan wird automatisch gespeichert und beim nächsten Start wieder geladen.
 **TSS-Modell:** TSS = Dauer × Intensität (TSS/h der Einheit). Bei „Dauer über Intervalle“ ergibt sich die Dauer aus Einlaufen + Wiederholungen × Belastung + Pausen + Auslaufen. Ändert sich die tatsächliche Belastung der Intervalle, die Intensität (TSS/h) anpassen.
 **Prüfen:** Rampe ≤ 5–8 CTL/Woche, alle 3–4 Wochen eine Entlastungswoche (Praxisregel), Form (TSB) am Zieltag +5…+25 bei Wettkämpfen. Die Prognose unter dem Kalender folgt dem Plan.""",
+"Makrozyklen": """
+**Idee:** Die Saison wird in Phasen geteilt (Übergang → Grundlage → Grundlage + Intensität → Spezifik → Taper → Wettkampf), jede mit eigenem Schwerpunkt. Innerhalb der Phasen wechseln Aufbau- und Entlastungswochen (meist 3:1).
+**So geht's:** Phasen von Hand anlegen oder aus Deinem A-Rennen rückwärts vorschlagen lassen. Die aktuelle Phase zeigt Richtwerte für Umfang, Intensität und Kraft. Unter „Regel-Abgleich“ entscheidest Du bei jedem Punkt, ob die bisherige App-Regel oder die Buch-Regel gelten soll.
+**Einordnung:** Die Richtwerte stammen aus einem Trainingsbuch (Trainerpraxis/Expertenmeinung, 📖), nicht aus kontrollierten Studien. Sie sind Startwerte und gehören an Deine Reaktion angepasst.""",
 "Athlet & Daten": """
 Gute Analyse braucht gute Eingangsdaten: aktuelle FTP (alle 6–12 Wochen prüfen), Gewicht, bei Läufen Schwellenpace und Lauf-LTHR. Nach Änderungen „Neu berechnen“ klicken, damit alte Einheiten mit den Werten ihrer Zeit bewertet werden.""",
 }

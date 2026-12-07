@@ -470,3 +470,60 @@ def test_plan_save_load_roundtrip(tmp_path, monkeypatch):
     assert {i["uid"] for i in back} == {"a1", "a2", "a3"} and [i for i in back if i["uid"] == "a2"][0]["iv"]["work_s"] == 300
     planner.save(back)                                                                               # erneutes Speichern ändert nichts
     assert len(db.plan_items_df()) == 3
+
+
+# ---------------------------------------------------------------- Makrozyklen (Buch)
+def test_macro_suggest_backwards_plan():
+    from datetime import date
+    from wkolocal import macro
+    rows, notes = macro.suggest(date(2027, 6, 13), date(2026, 12, 7), 4, True, "Test")
+    ph = [r["phase"] for r in rows]
+    assert ph == ["transition", "base", "intensity", "specific", "taper"] and not notes
+    for a, b in zip(rows, rows[1:]):
+        assert date.fromisoformat(b["start"]) == date.fromisoformat(a["end"]) + __import__("datetime").timedelta(days=1)
+    assert date.fromisoformat(rows[-1]["end"]) >= date(2027, 6, 13)
+    _, short = macro.suggest(date(2027, 1, 24), date(2026, 12, 7), 4, True)
+    assert short                                              # zu kurz → Hinweis
+
+
+def test_macro_week_types_and_quota(tmp_path, monkeypatch):
+    import importlib
+    from datetime import date
+    import pandas as pd
+    from wkolocal import macro
+    mc = pd.DataFrame([dict(id=1, name="G", phase="base", start="2027-01-04", end="2027-03-07", goal="", notes="")])
+    assert [macro.week_type(mc, date(2027, 1, 4) + __import__("datetime").timedelta(weeks=i)) for i in range(5)] == ["B", "B", "B", "R", "B"]
+    assert macro.max_hard_per_week(mc, date(2027, 1, 6)) == 0 and macro.max_hard_per_week(None, date(2027, 1, 6)) == 1
+    mi = pd.DataFrame([dict(id=1, name="I", phase="intensity", start="2027-01-04", end="2027-02-28", goal="", notes="")])
+    assert macro.max_hard_per_week(mi, date(2027, 1, 5), 150, 160) == 2 and macro.max_hard_per_week(mi, date(2027, 1, 5), 120, 160) == 1
+
+
+def test_weekly_increase_check():
+    from datetime import date, timedelta
+    from wkolocal import macro
+    d0 = date(2027, 1, 4)
+    vols = [(d0 + timedelta(weeks=i), v) for i, v in enumerate([5, 5.3, 5.8, 6.3, 6.9, 4.0, 6.8])]
+    m = macro.check_weekly_increase(vols)
+    assert any("4. Steigerungswoche" in x for x in m)
+    assert not any("4.0 → 6.8" in x for x in m)                # Sprung nach Entlastungswoche erlaubt
+    assert any("+26" in x for x in macro.check_weekly_increase([(d0, 5.0), (d0 + timedelta(weeks=1), 6.3)]))
+
+
+def test_rule_decisions_switch_behaviour(tmp_path, monkeypatch):
+    from datetime import date
+    from wkolocal import config, db
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.sqlite")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    from wkolocal import macro, runplan
+    import pandas as pd
+    assert macro.decision("long_run_cap") == "app"
+    runs = pd.DataFrame([dict(date="2027-01-01", distance_m=10000)])
+    assert runplan.next_long_run_cap(runs, date(2027, 1, 5)) == 11.0
+    macro.save_decisions({"long_run_cap": "buch", "zone_model": "buch"})
+    assert macro.decision("long_run_cap") == "buch"
+    assert macro.decision("zone_model") == "app"               # reine Info-Regel kann nicht umgestellt werden
+    assert runplan.next_long_run_cap(runs, date(2027, 1, 5)) is None
+    db.add_macro("G", "base", "2027-01-04", "2027-02-28")
+    assert len(db.macros_df()) == 1
+    db.replace_macros([dict(name="x", phase="taper", start="2027-03-01", end="2027-03-14")])
+    assert db.macros_df().phase.tolist() == ["taper"]

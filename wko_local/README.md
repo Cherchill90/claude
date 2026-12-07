@@ -120,3 +120,8 @@ Ansicht **„Quellen & Evidenz“** listet die Studien hinter den Hinweisen (aus
 - **Garmin:** inoffizielle Bibliothek `garminconnect`; kann bei Garmin-Änderungen brechen.
 - **TrainingPeaks:** kein offenes API für Privatpersonen. Der Cookie-Zugriff (`TP_AUTH_COOKIE`) ist ungetestet, basiert auf nicht dokumentierten Endpunkten und kann gegen die Nutzungsbedingungen verstoßen. Robust: Dateien exportieren → `data/inbox/`.
 - FIT-Import wurde nicht mit echten Garmin-Dateien getestet (CSV-Import und Analysekern sind getestet).
+
+## Makrozyklen & Regel-Abgleich („Training for the Uphill Athlete“)
+Unter **Planung → Makrozyklen** lassen sich Saisonphasen anlegen (Übergang, Grundlage, Grundlage + Intensität, Spezifik, Taper, Wettkampf, Erholung) – von Hand oder rückwärts aus einem A-Rennen. Die App zeigt Wochentypen (B/I/R/S/T/G), Richtwerte je Phase und warnt bei zu dichten A-Rennen.
+Der Tab **Regel-Abgleich** listet Punkte, in denen das Buch von bisherigen App-Regeln abweicht (🔴 Widerspruch, 🟠 teilweise, 🔵 Ergänzung, 🟢 Übereinstimmung). Je Regel wählst Du „Bisherige App-Regel“ (Standard) oder „Buch-Regel“.
+Buch-Inhalte sind Trainerpraxis (📖), keine kontrollierten Studien.

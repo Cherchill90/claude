@@ -162,7 +162,8 @@ def _key_type(r, ftp: float) -> str:
 
 def recommend(today: date, daily_tss: pd.Series, recent: pd.DataFrame, races: pd.DataFrame, planned: pd.DataFrame,
               ftp: float, run_pace: float | None, feeling: str = "Normal", ctl_tau=42, atl_tau=7,
-              readiness: dict | None = None, sport_override: str | None = None, run_cap_km: float | None = None) -> Rec:
+              readiness: dict | None = None, sport_override: str | None = None, run_cap_km: float | None = None,
+              max_hard: int | None = None, phase_note: str | None = None) -> Rec:
     """Empfehlung für today+1. recent: Workouts der letzten ~28 Tage (alle Sportarten)."""
     D = today + timedelta(days=1)
     when = "Heute" if D == date.today() else "Morgen" if D == date.today() + timedelta(days=1) else f"{D:%d.%m.}"
@@ -284,7 +285,11 @@ def recommend(today: date, daily_tss: pd.Series, recent: pd.DataFrame, races: pd
         limit = -25 if feeling == "Gut" else -20
         if ramp > 8:
             kind = "Grundlage"; reasons.append(f"Rampe {ramp:.1f} CTL/Woche ist aggressiv: keine zusätzliche Intensität.")
-        elif hard7 >= 2 and not (tsb > 15 and hard7 < 3):
+        elif max_hard is not None and hard7 >= max_hard:
+            kind = "Lange Grundlage" if D.weekday() >= 5 and tsb >= -20 and max_hard > 0 else "Grundlage"
+            reasons.append(f"{phase_note or 'Makrozyklus'}: höchstens {max_hard} harte Einheit(en) pro Woche (Buch „Training for the Uphill Athlete“, Trainerpraxis [Buch]); "
+                           f"bisher {hard7} in 7 Tagen – deshalb lockerer Umfang.")
+        elif max_hard is None and hard7 >= 2 and not (tsb > 15 and hard7 < 3):
             kind = "Lange Grundlage" if D.weekday() >= 5 and tsb >= -20 else "Grundlage"
             reasons.append(f"{hard7} harte Einheiten in 7 Tagen – das Intensitätskontingent (≈ 2/Woche, langer Lauf zählt mit) ist ausgeschöpft. "
                            "Beobachtungsstudien: Erfolgreiche Ausdauersportler trainieren vor allem viel locker; mehr Intensität allein bringt nicht mehr. " + refs("Q4", "Q6"))

@@ -181,25 +181,58 @@ def rule_check(stats: pd.DataFrame, runs: pd.DataFrame, today: date | None = Non
                          f"Locker (Z1) {z1 * 100:.0f} %, Z2 {z2 * 100:.0f} %, Z3 {(1 - z1 - z2) * 100:.0f} % der Laufzeit (4 Wochen). Im Großdatensatz hing ein höherer Z1-Anteil "
                          "mit schnelleren Marathonzeiten zusammen; ein belegter Sollwert existiert nicht.", "Q6"))
     # Einzel-Lauf-Steigerung (Kohorte)
-    sp = spikes(runs)
+    from . import macro
+    sp = spikes(runs) if macro.decision("long_run_cap") == "app" else pd.DataFrame()
+    if macro.decision("long_run_cap") == "buch":
+        last = done.tail(1)
+        if len(last) and last.volumen_h.iloc[0] > 0:
+            share = float(last.laengster_h.iloc[0] / last.volumen_h.iloc[0] * 100)
+            out.append(Check("Langer Lauf", "ok" if 30 <= share <= 45 else "info", round(share, 0),
+                             f"Der längste Lauf der letzten Woche war {share:.0f} % des Laufumfangs (Buch: lange Einheit 30–40 %, bei kleinem Umfang höher; vor Ultras Back-to-back 60–80 % auf zwei Läufe). "
+                             "Einzellauf-Deckel (+10 %) ist abgeschaltet.", "Buch"))
     if len(sp):
         out.append(Check("Steigerung", "warnung", len(sp),
                          f"{len(sp)} Lauf/Läufe in 4 Wochen waren > 10 % länger als der längste Lauf der 30 Tage davor (z. B. {sp.iloc[-1].Datum}: {sp.iloc[-1].km} km vs. "
                          f"{sp.iloc[-1].Referenz_km} km). In einer Kohorte mit 5205 Läufern ging das mit 1,5- bis 2,3-fach höherem Verletzungsrisiko einher (Beobachtung).", "Q37"))
-    else:
+    elif macro.decision("long_run_cap") == "app":
         out.append(Check("Steigerung", "ok", 0, "Kein Lauf war > 10 % länger als der längste Lauf der jeweils 30 Tage davor.", "Q37"))
-    out.append(Check("10-%-Regel", "info", None, "Eine wöchentliche 10-%-Steigerungsregel verhinderte in einem RCT mit 532 Einsteigern keine Verletzungen – daher hier keine Wochen-Grenze.", "Q38"))
+    if macro.decision("weekly_increase") == "buch":
+        msgs = macro.check_weekly_increase([(r.woche, r.volumen_h) for r in done.tail(12).itertuples()])
+        out.append(Check("Wochensteigerung", "warnung" if msgs else "ok", len(msgs),
+                         ("Buch-Regel (≤ 10 %/Woche, höchstens 3 Steigerungswochen am Stück): " + "; ".join(msgs[-3:]) + ".") if msgs else
+                         "Keine Wochensteigerung über 10 % und keine vierte Steigerungswoche in Folge (Buch-Regel).", "Buch"))
+    else:
+        out.append(Check("10-%-Regel", "info", None, "Eine wöchentliche 10-%-Steigerungsregel verhinderte in einem RCT mit 532 Einsteigern keine Verletzungen – daher hier keine Wochen-Grenze.", "Q38"))
+    if macro.decision("distribution") == "buch" and len(l4) and l4.anteil_z1.notna().any():
+        z1b = float(np.nansum(l4.anteil_z1 * w) / w[l4.anteil_z1.notna()].sum())
+        out.append(Check("Buch-Richtwert Verteilung", "ok" if z1b >= .78 else "warnung", round(z1b, 2),
+                         f"Locker (unter LT1) {z1b * 100:.0f} % der Laufzeit – Buch-Richtwert ca. 80–85 % unter der aeroben Schwelle (Beobachtung an Eliten; für Hobbyläufer nicht als Soll belegt).", "Buch"))
+    if macro.decision("spread_test") == "buch":
+        try:
+            from . import db
+            s_ = db.get_settings(); sp_ = macro.spread_pct(float(s_.get("lt1_hr") or 0) or None, float(s_.get("lt2_hr") or 0) or None)
+        except Exception:
+            sp_ = None
+        if sp_ is None:
+            out.append(Check("10-%-Test", "info", None, "LT1- und LT2-Herzfrequenz unter „Athlet & Daten“ eintragen, dann prüft die App die Lücke zwischen aerober und anaerober Schwelle (Buch).", "Buch"))
+        else:
+            out.append(Check("10-%-Test", "ok" if sp_ <= 10 else "warnung", round(sp_, 1),
+                             f"Lücke zwischen LT1 und LT2: {sp_:.1f} %. " + ("≤ 10 % – die aerobe Basis passt; mehr Zone-3-Arbeit ist sinnvoll (Buch)." if sp_ <= 10 else
+                              "> 10 % – laut Buch zuerst Basis in Zone 1–2 aufbauen, Zone 3 höchstens 1×/Woche (Trainerpraxis)."), "Buch"))
     return out
 
 
 def next_long_run_cap(runs: pd.DataFrame, day: date) -> float | None:
     """Maximal empfohlene Distanz des nächsten Laufs: 110 % des längsten Laufs der letzten 30 Tage [Q37]."""
+    from . import macro
+    if macro.decision("long_run_cap") == "buch":
+        return None                                  # Buch: kein Einzellauf-Deckel, Steuerung über den Wochenumfang
     ref = longest_30d(runs, day)
     return round(ref * 1.10, 1) if ref > 0 else None
 
 
 # =================================================================== Taper (Meta-Analyse)
-def taper_plan(peak_week_h: float, race_date: date, today: date | None = None) -> list[dict]:
+def taper_plan(peak_week_h: float, race_date: date, today: date | None = None, mode: str = "app") -> list[dict]:
     """2-Wochen-Taper: Umfang exponentiell auf ca. 40–59 % reduzieren (−41–60 %), Intensität und Häufigkeit halten [Q36]."""
     today = today or date.today()
     start = race_date - timedelta(days=14)
@@ -216,8 +249,11 @@ def taper_plan(peak_week_h: float, race_date: date, today: date | None = None) -
     for lbl, part in (("Taper-Woche 1", wk1), ("Rennwoche", wk2)):
         if part:
             f = float(np.mean([r["Umfang_Anteil"] for r in part]))
+            book = mode == "buch"
             out.append(dict(Woche=lbl, ab=str(part[0]["Datum"]), Umfang_h=round(peak_week_h * f, 1), Anteil=f"{f * 100:.0f} % der Ausgangswoche",
-                            Intensität="unverändert (gleiche Qualitätseinheiten, kürzer)", Häufigkeit="unverändert (gleiche Zahl an Lauftagen)"))
+                            Intensität=("Intensitätsumfang ca. −30 % gegenüber der Vorwoche, kurz mit langen Pausen (Buch)" if book and lbl != "Rennwoche" else
+                                        "nur kurze Schärfung, nichts Neues (Buch)" if book else "unverändert (gleiche Qualitätseinheiten, kürzer)"),
+                            Häufigkeit="unverändert (gleiche Zahl an Lauftagen)"))
     return out
 
 

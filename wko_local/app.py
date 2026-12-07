@@ -14,7 +14,7 @@ import streamlit as st
 
 import json
 
-from wkolocal import config, db, evidence, ingest, insights, library, metrics, model, planner, pmc, profile, recommend, runplan, strength, ui, wellness
+from wkolocal import config, db, evidence, ingest, insights, library, macro, metrics, model, planner, pmc, profile, recommend, runplan, strength, ui, wellness
 
 st.set_page_config(page_title="WKO Lokal", page_icon=":material/monitoring:", layout="wide", initial_sidebar_state="expanded")
 ui.apply_theme()
@@ -52,12 +52,13 @@ def stream(uid: str) -> pd.DataFrame:
 @st.cache_data(show_spinner=False, max_entries=8)
 def _small(kind: str, v):
     return {"thr": db.thresholds_df, "races": db.races_df, "planned": db.planned_df, "settings": db.get_settings,
-            "strength": db.strength_log_df}[kind]()
+            "strength": db.strength_log_df, "macros": db.macros_df}[kind]()
 
 
 def thresholds(): return _small("thr", ver())
 def races(): return _small("races", ver())
 def planned(): return _small("planned", ver())
+def macros(): return _small("macros", ver())
 def settings(): return _small("settings", ver())
 def strength_log(): return _small("strength", ver())
 
@@ -221,16 +222,25 @@ def _recommendation(ref, feeling, sport, v):
     recent = db.workouts_df(str(ref_d - timedelta(days=28)), ref)
     runs = db.workouts_df(str(ref_d - timedelta(days=45)), ref, "Running")
     cap = runplan.next_long_run_cap(runs, ref_d + timedelta(days=1))
+    max_hard = phase_note = None
+    if macro.decision("hard_quota") == "buch":
+        d1 = ref_d + timedelta(days=1)
+        mc = macros()
+        flt = lambda k: float(s.get(k) or 0) or None
+        max_hard = macro.max_hard_per_week(mc, d1, flt("lt1_hr"), flt("lt2_hr"))
+        ph = macro.phase_on(mc, d1)
+        wt = macro.week_type(mc, d1)
+        phase_note = f"Phase „{macro.phase_label(ph['phase'])}“" + (f", Woche {wt}" if wt else "") if ph else "Kein Makrozyklus eingetragen"
     return recommend.recommend(ref_d, daily_tss(), recent, races(), planned(), cur_ftp(), run_threshold_pace(),
-                               feeling, float(s["ctl_tau"]), float(s["atl_tau"]), readiness(), sport, cap)
+                               feeling, float(s["ctl_tau"]), float(s["atl_tau"]), readiness(), sport, cap, max_hard, phase_note)
 
 
 def tagged(lines) -> str:
     """Begründungen kennzeichnen: 📚 = durch Studie gestützt (Quelle [Qn]), 📐 = Faustregel/Trainerpraxis."""
-    return "\n".join(f"- {'📚' if '[Q' in x else '📐'} {x}" for x in lines)
+    return "\n".join(f"- {'📖' if '[Buch' in x else '📚' if '[Q' in x else '📐'} {x}" for x in lines)
 
 
-TAG_LEGEND = "📚 durch Studie gestützt (Quelle in Klammern) · 📐 Faustregel oder Trainerpraxis ohne direkte Studie"
+TAG_LEGEND = "📚 durch Studie gestützt (Quelle in Klammern) · 📖 Trainingsbuch (Expertenmeinung) · 📐 Faustregel oder Trainerpraxis ohne direkte Studie"
 
 
 def week_cells(target: date, kind: str | None) -> list[dict]:
@@ -869,7 +879,7 @@ def current_zones() -> runplan.Zones:
 
 
 def page_runcheck():
-    ui.page_header("Laufauswertung", "Wochenkennzahlen, Intensitätsverteilung, Steigerung und Taper – nur studienbelegte Regeln")
+    ui.page_header("Laufauswertung", "Wochenkennzahlen, Intensitätsverteilung, Steigerung und Taper – Studienregeln; Buch-Regeln nur, wenn unter „Makrozyklen“ gewählt")
     s = settings()
     with st.expander("Zonen festlegen (Herzfrequenz)", icon=":material/favorite:"):
         st.caption("Am genauesten mit gemessenen Schwellen (Laktat- oder Feldtest). Ohne Messung: HFmax-Prozente (Näherung aus kleinen Elite-Studien) "
@@ -899,7 +909,7 @@ def page_runcheck():
               ("Locker (Z1) 4 Wochen", f"{z1 * 100:.0f} %" if np.isfinite(z1) else "–", f"Zonen: {z.grade}"),
               ("Läufe/Woche", f"{l4.laeufe.mean():.1f}"),
               ("Längster Lauf 30 Tage", f"{runplan.longest_30d(runs, TODAY + timedelta(days=1)):.1f} km"),
-              ("Nächster Lauf höchstens", f"{cap:.1f} km" if cap else "–", "+10 % (Kohorte)")])
+              ("Nächster Lauf höchstens", f"{cap:.1f} km" if cap else "–", "+10 % (Kohorte)" if macro.decision("long_run_cap") == "app" else "kein Deckel (Buch)")])
     st.caption(f"Zonen-Methode: {z.method}. Zuordnung je Lauf: " + ", ".join(f"{k} {v}×" for k, v in stats.attrs.get("methods", {}).items()))
     checks = runplan.rule_check(stats, runs)
     lvl = {"ok": "good", "warnung": "warn", "info": "info"}
@@ -916,19 +926,20 @@ def page_runcheck():
         st.markdown("**Läufe mit > 10 % Steigerung gegenüber dem längsten Lauf der 30 Tage davor**")
         st.dataframe(sp, hide_index=True, width="stretch")
     rc = races()
-    up = rc[(rc.date > str(TODAY)) & (rc.priority.isin(["A", "B"]))] if len(rc) else rc
+    up = rc[(rc.date > str(TODAY)) & (rc.priority.isin(["A"] if macro.decision("taper") == "buch" else ["A", "B"]))] if len(rc) else rc
     taper = []
     if len(up):
         nr = up.iloc[0]
         rd = date.fromisoformat(nr.date)
         peak = float(done.tail(4).volumen_h.max()) if len(done) else 0
-        taper = runplan.taper_plan(peak, rd)
+        taper = runplan.taper_plan(peak, rd, mode=macro.decision("taper"))
         st.markdown(f"**Taper für „{ui.esc(nr['name'])}“ ({nr.priority}, {rd:%d.%m.%Y})**")
         if (rd - TODAY).days > 14:
             st.caption(f"Beginnt am {rd - timedelta(days=14):%d.%m.} – bis dahin wie gewohnt trainieren.")
         st.dataframe(pd.DataFrame(taper), hide_index=True, width="stretch")
-        st.caption("Meta-Analyse (27 Studien): 2 Wochen, Umfang exponentiell um 41–60 % senken, Intensität und Häufigkeit unverändert [Q36]. "
-                   "Ausgangswert = umfangreichste Woche der letzten 4 Wochen.")
+        st.caption(("📖 Buch (Trainerpraxis): Taper für A-Rennen, Intensitätsumfang ca. −30 % pro Woche, kurz mit langen Pausen; Umfang-Verlauf wie in der Meta-Analyse. " if macro.decision("taper") == "buch" else
+                    "Meta-Analyse (27 Studien): 2 Wochen, Umfang exponentiell um 41–60 % senken, Intensität und Häufigkeit unverändert [Q36]. ")
+                   + "Ausgangswert = umfangreichste Woche der letzten 4 Wochen.")
     with st.expander("Wochentabelle", icon=":material/table:"):
         t = stats.copy()
         for col in ("anteil_z1", "anteil_z2", "anteil_z3"):
@@ -1321,6 +1332,154 @@ def plan_actuals() -> dict:
     return out
 
 
+def page_macro():
+    ui.page_header("Makrozyklen", "Saison in Phasen planen – mit Richtwerten aus „Training for the Uphill Athlete“ und Deiner Entscheidung, welche Regeln gelten")
+    explain("Makrozyklen")
+    mc = macros()
+    rc = races()
+    s = settings()
+    flt = lambda k: float(s.get(k) or 0) or None
+    tab_plan, tab_guide, tab_rules = st.tabs(["Zeitplan", "Richtwerte je Phase", "Regel-Abgleich"])
+
+    with tab_plan:
+        ph = macro.phase_on(mc, TODAY)
+        wt = macro.week_type(mc, TODAY)
+        if ph:
+            P = macro.PHASES[ph["phase"]]
+            sp = macro.spread_pct(flt("lt1_hr"), flt("lt2_hr"))
+            ui.stats([("Aktuelle Phase", P["label"], ph["name"]),
+                      ("Wochentyp", wt or "–", {"B": "Basis", "I": "Intensität", "R": "Entlastung", "S": "Spezifik", "T": "Taper", "G": "Rennwoche", "U": "Übergang"}.get(wt or "", "")),
+                      ("Harte Einheiten/Woche", f"≤ {macro.max_hard_per_week(mc, TODAY, flt('lt1_hr'), flt('lt2_hr'))}", "Obergrenze laut Buch"),
+                      ("Lücke LT1–LT2", f"{sp:.1f} %" if sp is not None else "–", "≤ 10 % = Basis passt" if sp is not None else "unter Athlet & Daten eintragen")])
+            st.markdown(f"**{P['label']}:** {P['what']}")
+        elif len(mc):
+            st.info("Heute liegt in keiner eingetragenen Phase.", icon=":material/info:")
+        else:
+            st.info("Noch keine Makrozyklen. Unten kannst Du Phasen anlegen oder aus einem A-Rennen einen Vorschlag erzeugen.", icon=":material/timeline:")
+
+        if len(mc):
+            f = go.Figure()
+            for r in mc.itertuples():
+                a, b = pd.Timestamp(r.start), pd.Timestamp(r.end) + pd.Timedelta(days=1)
+                f.add_bar(y=[""], x=[(b - a).days * 86400000], base=[a], orientation="h", name=macro.phase_label(r.phase), marker_color=macro.PHASES[r.phase]["color"],
+                          text=macro.PHASES[r.phase]["short"], textposition="inside", customdata=[[r.name, r.start, r.end]],
+                          hovertemplate="%{customdata[0]}<br>%{customdata[1]} – %{customdata[2]}<extra>" + macro.phase_label(r.phase) + "</extra>", showlegend=False)
+            for r in rc.itertuples():
+                f.add_vline(x=pd.Timestamp(r.date), line_width=2, line_dash="dot", line_color=ui.c(2) if r.priority == "A" else "#888",
+                            annotation_text=f"{r.priority}: {r.name}", annotation_position="top", annotation_font_size=10)
+            f.add_vline(x=pd.Timestamp(TODAY), line_width=1, line_color="#d33")
+            f.update_layout(barmode="overlay", xaxis_type="date")
+            f.update_yaxes(visible=False)
+            ui.chart(ui.style(f, 190))
+            legend = " · ".join(f"<span style='color:{v['color']}'>■</span> {v['label']}" for k, v in macro.PHASES.items() if (mc.phase == k).any())
+            st.markdown(f"<div class='wk-sub'>{legend}</div>", unsafe_allow_html=True)
+            shown = mc.assign(Phase=mc.phase.map(macro.phase_label), Wochen=((pd.to_datetime(mc.end) - pd.to_datetime(mc.start)).dt.days + 1) // 7)
+            st.dataframe(shown[["name", "Phase", "start", "end", "Wochen", "goal", "notes"]].rename(columns=dict(name="Name", start="Start", end="Ende", goal="Ziel", notes="Notiz")),
+                         hide_index=True, width="stretch")
+            warns = []
+            a_races = rc[rc.priority == "A"].sort_values("date") if len(rc) else rc
+            for i in range(1, len(a_races)):
+                gap = (date.fromisoformat(a_races.iloc[i].date) - date.fromisoformat(a_races.iloc[i - 1].date)).days // 7
+                if gap < 6:
+                    warns.append(f"📖 Nur {gap} Wochen zwischen den A-Rennen „{a_races.iloc[i - 1]['name']}“ und „{a_races.iloc[i]['name']}“ – laut Buch braucht ein zweites A-Ziel mehrere Wochen Basisphase dazwischen (Ultras: 4–6 Wochen reine Erholung/Wiederaufbau).")
+            if len(rc):
+                for r in rc.itertuples():
+                    p = macro.phase_on(mc, date.fromisoformat(r.date))
+                    if p and p["phase"] in ("base", "transition") and r.priority in ("A", "B"):
+                        warns.append(f"📖 {r.priority}-Rennen „{r.name}“ liegt in der Phase „{macro.phase_label(p['phase'])}“ – laut Buch sind Rennen in der Basisphase nur als C-Rennen (normale Trainingseinheit) sinnvoll.")
+            if warns:
+                show([insights.Insight("warn", w) for w in warns])
+
+        with st.expander("Phase hinzufügen", expanded=mc.empty, icon=":material/add:"):
+            with st.form("macro_add", border=False):
+                c = st.columns(4)
+                phase = c[0].selectbox("Phase", macro.PHASE_ORDER, format_func=macro.phase_label)
+                start = c[1].date_input("Start", TODAY - timedelta(days=TODAY.weekday()))
+                end = c[2].date_input("Ende", TODAY + timedelta(days=27))
+                name = c[3].text_input("Name (optional)")
+                goal = st.text_input("Ziel / Notiz", placeholder="z. B. Ziel-Marathon, Test der Schwellenpace …")
+                if st.form_submit_button("Phase speichern", icon=":material/check:", type="primary"):
+                    if end < start:
+                        st.error("Das Ende liegt vor dem Start.")
+                    else:
+                        db.add_macro(name or macro.phase_label(phase), phase, str(start), str(end), goal)
+                        st.rerun()
+        with st.expander("Vorschlag aus A-Rennen (rückwärts geplant)", icon=":material/auto_fix_high:"):
+            a = rc[(rc.date > str(TODAY)) & (rc.priority == "A")].sort_values("date") if len(rc) else rc
+            if a.empty:
+                st.caption("Lege zuerst unter „Fitness & Form“ ein A-Rennen an.")
+            else:
+                labels = {f"{r.name} ({r.date})": r for r in a.itertuples()}
+                pick = st.selectbox("A-Rennen", list(labels))
+                r = labels[pick]
+                c = st.columns(3)
+                trw = c[0].slider("Übergangsphase (Wochen)", 0, 8, 4, help="Buch: 2 Wochen für Erfahrene nach guter Saison bis 8 Wochen für Einsteiger/stark Erschöpfte")
+                long_ev = c[1].toggle("Langes Rennen / Ultra", value=True, help="Spezifik 3 statt 2 Wochen")
+                start0 = c[2].date_input("Planungsstart", TODAY - timedelta(days=TODAY.weekday()))
+                rows, notes = macro.suggest(date.fromisoformat(r.date), start0, trw, long_ev, r.name)
+                for n in notes:
+                    st.warning(n, icon=":material/warning:")
+                st.dataframe(pd.DataFrame([dict(Phase=macro.phase_label(x["phase"]), Start=x["start"], Ende=x["end"],
+                                                Wochen=((date.fromisoformat(x["end"]) - date.fromisoformat(x["start"])).days + 1) // 7) for x in rows]),
+                             hide_index=True, width="stretch")
+                st.caption("Aufbau: Übergang → Grundlage → (ca. 8 Wochen vor dem Rennen) Grundlage + Intensität → Spezifik → 2 Wochen Taper. Alle bestehenden Phasen werden dabei ersetzt.")
+                if st.button("Vorschlag übernehmen", icon=":material/check:", type="primary"):
+                    db.replace_macros(rows)
+                    st.rerun()
+        if len(mc):
+            with st.expander("Phase bearbeiten/löschen", icon=":material/edit:"):
+                lab = {f"{r.name} · {macro.phase_label(r.phase)} · {r.start}": r for r in mc.itertuples()}
+                sel = lab[st.selectbox("Phase", list(lab))]
+                c = st.columns(4)
+                nph = c[0].selectbox("Phasentyp", macro.PHASE_ORDER, index=macro.PHASE_ORDER.index(sel.phase), format_func=macro.phase_label, key=f"mp{sel.id}")
+                ns = c[1].date_input("Start", date.fromisoformat(sel.start), key=f"ms{sel.id}")
+                ne = c[2].date_input("Ende", date.fromisoformat(sel.end), key=f"me{sel.id}")
+                nn = c[3].text_input("Name", sel.name, key=f"mn{sel.id}")
+                b = st.columns(2)
+                if b[0].button("Änderungen speichern", icon=":material/save:", key=f"msave{sel.id}") and ne >= ns:
+                    db.update_macro(sel.id, name=nn, phase=nph, start=str(ns), end=str(ne)); st.rerun()
+                if b[1].button("Phase löschen", icon=":material/delete:", key=f"mdel{sel.id}"):
+                    db.delete_macro(sel.id); st.rerun()
+
+    with tab_guide:
+        st.caption("📖 Sinngemäße Zusammenfassung aus dem Buch (Trainerpraxis, keine kontrollierten Studien). Als Startwerte verstehen und an die eigene Reaktion anpassen.")
+        cur = ph["phase"] if (mc is not None and len(mc) and (ph := macro.phase_on(mc, TODAY))) else None
+        for k in macro.PHASE_ORDER:
+            P, G = macro.PHASES[k], macro.GUIDE[k]
+            with st.expander(f"{P['label']}" + ("  ← aktuell" if k == cur else ""), expanded=k == cur):
+                st.markdown(f"_{P['what']}_  \nTypische Dauer: {P['weeks'][0]}–{P['weeks'][1]} Wochen · Wochentypen: {P['week_types']}")
+                st.markdown("**Umfang & Aufbau**\n" + "\n".join(f"- 📖 {x}" for x in G["volume"]))
+                st.markdown(f"**Intensität:** 📖 {G['intensity']}")
+                st.markdown(f"**Kraft:** 📖 {G['strength']}")
+        st.markdown("**Wochentypen im Buch:** B = Basis · I = Intensität · R = Entlastung (ca. −50 %) · S = Spezifik · T = Taper · G = Rennwoche")
+
+    with tab_rules:
+        st.markdown("Hier stehen Regeln, bei denen das Buch von dem abweicht, was die App bisher angewendet hat. **Du entscheidest je Regel.** "
+                    "Standard ist die bisherige App-Regel – es ändert sich nur, was Du hier umstellst.")
+        st.caption("Evidenz-Hinweis: Die bisherigen App-Regeln stützen sich teils auf Studien (Q-Nummern, siehe „Quellen & Evidenz“). "
+                   "Die Buch-Regeln sind Trainerpraxis/Expertenmeinung (📖) – das Buch zitiert Beobachtungsdaten, belegt aber nicht jede Regel kontrolliert.")
+        dec = macro.decisions()
+        changed = {}
+        sym = {"Widerspruch": "🔴", "Teilweise": "🟠", "Ergänzung": "🔵", "Übereinstimmung": "🟢"}
+        for r in sorted(macro.RULES, key=lambda x: ["Widerspruch", "Teilweise", "Ergänzung", "Übereinstimmung"].index(x.verdict)):
+            with st.container(border=True):
+                st.markdown(f"**{sym[r.verdict]} {r.title}** · {r.verdict}")
+                c = st.columns(2)
+                c[0].markdown(f"**Bisher in der App**  \n{r.app}")
+                c[1].markdown(f"**📖 Buch**  \n{r.book}")
+                if len(r.options) > 1:
+                    cur_v = macro.decision(r.id)
+                    pick = st.radio("Anwenden", r.options, index=r.options.index(cur_v), horizontal=True, key=f"rule_{r.id}",
+                                    format_func=lambda o: "Bisherige App-Regel" if o == "app" else "Buch-Regel", label_visibility="collapsed")
+                    changed[r.id] = pick
+                    st.caption(f"Wirkt auf: {r.effect}")
+                else:
+                    st.caption(f"Nur Information – {r.effect}")
+        if changed and changed != {k: macro.decision(k) for k in changed}:
+            macro.save_decisions({**dec, **changed})
+            st.rerun()
+
+
 def page_plan():
     ui.page_header("Planung", "Einheiten aus der Bibliothek in den Kalender ziehen, Dauer und Intervalle anpassen – der Plan wird automatisch gespeichert")
     token = st.session_state.setdefault("plan_token", 0)
@@ -1603,7 +1762,8 @@ SPEC = [("Übersicht", [("dashboard", "Dashboard", ":material/space_dashboard:",
                      ("profile", "Profil & Phänotyp", ":material/fingerprint:", page_profile),
                      ("fatigue", "Fatigue Resistance", ":material/battery_charging_full:", page_fatigue),
                      ("progress", "Fortschritt", ":material/trending_up:", page_progress)]),
-        ("Planung", [("plan", "Planung & Prognose", ":material/event:", page_plan)]),
+        ("Planung", [("plan", "Planung & Prognose", ":material/event:", page_plan),
+                    ("macro", "Makrozyklen", ":material/timeline:", page_macro)]),
         ("Daten", [("athlete", "Athlet & Daten", ":material/person:", page_athlete),
                    ("sources", "Quellen & Evidenz", ":material/menu_book:", page_sources)])]
 PAGE = {key: st.Page(guarded(key, fn), title=title, icon=icon, url_path=key, default=key == "dashboard")
