@@ -491,9 +491,17 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("OS_PORT", 8765)))
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
-    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    url = f"http://127.0.0.1:{args.port}"
-    print(f"Ollama Studio läuft: {url}")
+    srv = None
+    for port in range(args.port, args.port + 20):  # Port belegt? Nächsten versuchen.
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            continue
+    if srv is None:
+        sys.exit(f"Kein freier Port zwischen {args.port} und {args.port + 19}.")
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    print(f"Ollama Studio läuft: {url}", flush=True)
     print(f"Ollama: {CONFIG['ollama_url']}")
     print(f"Freigegebene Ordner: {', '.join(CONFIG['allowed_roots'])}")
     print("Beenden mit Strg+C")

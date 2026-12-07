@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Ollama Studio</string>
+  <key>CFBundleDisplayName</key><string>Ollama Studio</string>
+  <key>CFBundleIdentifier</key><string>local.ollama-studio</string>
+  <key>CFBundleExecutable</key><string>OllamaStudio</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleDevelopmentRegion</key><string>de</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSDocumentsFolderUsageDescription</key><string>Ollama Studio liest und schreibt Dateien in freigegebenen Ordnern, wenn Sie es im Chat erlauben.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Ollama Studio liest und schreibt Dateien in freigegebenen Ordnern, wenn Sie es im Chat erlauben.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Ollama Studio liest und schreibt Dateien in freigegebenen Ordnern, wenn Sie es im Chat erlauben.</string>
+</dict>
+</plist>
