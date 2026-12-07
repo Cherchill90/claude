@@ -550,3 +550,28 @@ def test_macro_generates_plan_into_calendar(tmp_path, monkeypatch):
     assert not any(i["lib_id"] in (10, 17) for i in n if i["date"] < "2027-04-12")      # keine Intensität in Übergang/Basis
     planner.save(items)
     assert len(db.plan_items_df()) == len(items)
+
+
+def test_generated_plan_uses_book_variety(tmp_path):
+    from datetime import date
+    import collections, pandas as pd
+    from wkolocal import macro, planner
+    rows, _ = macro.suggest(date(2027, 6, 13), date(2026, 12, 7), 4, True)
+    mc = pd.DataFrame([dict(id=i, **{"goal": "", "notes": "", **r}) for i, r in enumerate(rows)])
+    wks = macro.plan_weeks(mc, date(2026, 12, 7), 4.0, 7.0, 1.0)
+    lib = planner.lib_index()
+    for mode in ("buch", "app"):
+        n = planner.normalise(macro.build_items(wks, "Running", [1, 3, 5, 6], True, 145, 165, mc, lib, mode), lib)
+        used = collections.Counter(i["lib_id"] for i in n)
+        assert len(used) >= 10 and used[2] < 0.5 * len(n)                       # nicht nur leichte Dauerläufe
+        assert any(l in used for l in (7, 8)) and any(l in used for l in (3, 29)) and any(l in used for l in (4, 6, 28))
+        assert any(l in used for l in (10, 12, 16)) and any(l in used for l in (14, 15, 17))      # Zone 3 und Zone 4
+        by_type = {w["typ"]: [] for w in wks}
+        for w in wks:
+            for i in n:
+                if 0 <= (date.fromisoformat(i["date"]) - w["woche"]).days < 7:
+                    by_type[w["typ"]].append(i["lib_id"])
+        assert any(l in (10, 12, 13, 16, 18, 22) for l in by_type["I"]) and any(l in (14, 15, 17) for l in by_type["S"])
+        assert any(l in (10, 11) for l in by_type["T"])                         # Taper: Intensität bleibt (Q36)
+        assert not any(l in (10, 12, 13, 14, 15, 16, 17, 18, 22) for l in by_type["U"])
+    assert any("Steigerungsläufe" in i["note"] or "Hügelsprints" in i["note"] for i in n)

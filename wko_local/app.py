@@ -1467,7 +1467,7 @@ def page_macro():
                 st.warning("Ab diesem Datum liegen keine Phasen.")
             else:
                 lib = planner.lib_index()
-                new = macro.build_items(wks, sp_sel, idx, long_ev, flt("lt1_hr"), flt("lt2_hr"), mc, lib)
+                new = macro.build_items(wks, sp_sel, idx, long_ev, flt("lt1_hr"), flt("lt2_hr"), mc, lib, macro.decision("hard_quota"))
                 norm = planner.normalise(new, lib)
                 wdf = pd.DataFrame(wks)
                 tss_w = pd.Series({pd.Timestamp(i["date"]).to_period("W-SUN").start_time.date(): 0.0 for i in norm})
