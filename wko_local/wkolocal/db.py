@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS races(
   duration_h REAL, tss REAL, notes TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS macrocycles(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phase TEXT, start TEXT, end TEXT, goal TEXT DEFAULT '', notes TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS coach_notes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, category TEXT, text TEXT, pinned INTEGER DEFAULT 0, created TEXT);
 CREATE TABLE IF NOT EXISTS wellness(
   date TEXT PRIMARY KEY, sleep_s INTEGER, deep_s INTEGER, light_s INTEGER, rem_s INTEGER, awake_s INTEGER,
   sleep_score REAL, hrv_night REAL, hrv_week REAL, hrv_status TEXT, hrv_low REAL, hrv_high REAL,
@@ -44,7 +46,7 @@ CREATE TABLE IF NOT EXISTS planned(
 """
 
 DEFAULT_SETTINGS = {"sex": "m", "max_hr": "190", "rest_hr": "50", "crank_mm": "172.5",
-                    "ctl_tau": "42", "atl_tau": "7", "strength_experience": "Einsteiger", "hf_max": "", "lt1_hr": "", "lt2_hr": "", "rule_decisions": "{}", "other_sports_load": "ja"}
+                    "ctl_tau": "42", "atl_tau": "7", "strength_experience": "Einsteiger", "hf_max": "", "lt1_hr": "", "lt2_hr": "", "rule_decisions": "{}", "athlete_name": "", "athlete_goal": "", "athlete_limits": "", "athlete_days": "Di,Do,Sa,So", "athlete_birth_year": "", "athlete_sports": "Laufen+Rad", "other_sports_load": "ja"}
 
 
 MIGRATIONS = {"workouts": [("ngp", "REAL"), ("avg_speed", "REAL"), ("smm", "TEXT")],
@@ -260,6 +262,29 @@ def add_race(day: str, name: str, sport="Cycling", priority="B", duration_h=None
 def delete_race(rid: int) -> None:
     with connect() as c:
         c.execute("DELETE FROM races WHERE id=?", (rid,))
+
+
+# ---- Trainer-Notizen -------------------------------------------------------
+def notes_df() -> pd.DataFrame:
+    with connect() as c:
+        return pd.read_sql("SELECT * FROM coach_notes ORDER BY pinned DESC, date DESC, id DESC", c)
+
+
+def add_note(day: str, category: str, text: str, pinned: bool = False) -> None:
+    from datetime import datetime
+    with connect() as c:
+        c.execute("INSERT INTO coach_notes(date,category,text,pinned,created) VALUES(?,?,?,?,?)",
+                  (day, category, text, int(pinned), datetime.now().isoformat(timespec="seconds")))
+
+
+def delete_note(nid: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM coach_notes WHERE id=?", (nid,))
+
+
+def toggle_note_pin(nid: int) -> None:
+    with connect() as c:
+        c.execute("UPDATE coach_notes SET pinned=1-pinned WHERE id=?", (nid,))
 
 
 # ---- Makrozyklen (Phasen der Saisonplanung) ----------------------------------

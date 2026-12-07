@@ -14,10 +14,18 @@ import streamlit as st
 
 import json
 
-from wkolocal import config, db, evidence, ingest, insights, library, macro, metrics, model, planner, pmc, profile, recommend, runplan, strength, ui, wellness
+from wkolocal import coach, config, db, evidence, ingest, insights, library, macro, metrics, model, planner, pmc, profile, recommend, runplan, strength, ui, wellness
 
 st.set_page_config(page_title="WKO Lokal", page_icon=":material/monitoring:", layout="wide", initial_sidebar_state="expanded")
 ui.apply_theme()
+# Trainer-Betrieb: Der gewählte Athlet bestimmt Datenbank, Streams, Garmin-Token und Inbox (jeder Lauf stellt das zuerst ein).
+_slugs = [a["slug"] for a in coach.list_athletes()]
+if "_pending_athlete" in st.session_state:           # Wechsel aus Seiten heraus (Widget-Wert darf erst vor dem Rendern gesetzt werden)
+    st.session_state["athlete_slug"] = st.session_state.pop("_pending_athlete")
+    st.session_state["plan_token"] = st.session_state.get("plan_token", 0) + 1
+if st.session_state.get("athlete_slug") not in _slugs:
+    st.session_state["athlete_slug"] = "default"
+ATHLETE = config.use_athlete(st.session_state["athlete_slug"])
 ROOT = Path(__file__).parent
 DISCLAIMER = "Automatische Einordnung nach Faustregeln und Studienlage – ersetzt keine Trainingsberatung; individuell kann es abweichen."
 
@@ -27,7 +35,7 @@ DISCLAIMER = "Automatische Einordnung nach Faustregeln und Studienlage – erset
 # (Import, Schwellenwert, Plan …) erzeugt automatisch neue Ergebnisse, ohne manuelles Leeren.
 def ver() -> int:
     try:
-        return os.stat(config.DB_PATH).st_mtime_ns
+        return hash((str(config.DB_PATH), os.stat(config.DB_PATH).st_mtime_ns))
     except FileNotFoundError:
         return 0
 
@@ -45,8 +53,12 @@ def W(start=None, end=None, sport=None) -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner=False, max_entries=24)
-def stream(uid: str) -> pd.DataFrame:
+def _stream(uid: str, athlete: str) -> pd.DataFrame:
     return db.load_stream(uid)
+
+
+def stream(uid: str) -> pd.DataFrame:
+    return _stream(uid, config.CURRENT)
 
 
 @st.cache_data(show_spinner=False, max_entries=8)
@@ -1332,6 +1344,201 @@ def plan_actuals() -> dict:
     return out
 
 
+def _team_key() -> tuple:
+    out = [str(TODAY)]
+    for a in coach.list_athletes(True):
+        p = config.athlete_root(a["slug"]) / "wko.sqlite"
+        out.append((a["slug"], a.get("name"), a.get("archived"), a.get("group"), p.stat().st_mtime_ns if p.exists() else 0))
+    return tuple(out)
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _team(key, archived: bool):
+    cur = config.CURRENT
+    try:
+        return coach.team_overview(TODAY, archived)
+    finally:
+        config.use_athlete(cur)
+
+
+def _switch_to(slug: str, page: str | None = None) -> None:
+    st.session_state["_pending_athlete"] = slug
+    if page:
+        st.session_state["_goto"] = page
+    st.rerun()
+
+
+def page_team():
+    ui.page_header("Teamübersicht", "Alle Athleten auf einen Blick – wer braucht heute Aufmerksamkeit?")
+    explain("Trainer")
+    show_arch = st.toggle("Archivierte anzeigen", False)
+    df = _team(_team_key(), show_arch)
+    if df.empty:
+        st.info("Noch keine Athleten.", icon=":material/group:")
+    else:
+        n = df.status.value_counts()
+        ui.stats([("Athleten", str(len(df)), ""), ("🔴 Aufmerksamkeit", str(int(n.get("rot", 0))), "sofort prüfen"),
+                  ("🟡 Beobachten", str(int(n.get("gelb", 0))), ""), ("🟢 Unauffällig", str(int(n.get("grün", 0))), "")])
+        icon = {"rot": "🔴", "gelb": "🟡", "grün": "🟢", "–": "⚪"}
+        view = pd.DataFrame({
+            "": df.status.map(icon), "Athlet": df.name, "Gruppe": df.group, "Hinweise": df["flags"].map(lambda f: " · ".join(f)),
+            "CTL": df.ctl.round(0), "Form": df.tsb.round(0), "Rampe/Wo": df.ramp.round(1), "TSS 7 T": df.tss7.round(0),
+            "Plan 7 T": df.erfuellung.map(lambda x: f"{x * 100:.0f} %" if pd.notna(x) else "–"),
+            "Letztes Training": df.days_since.map(lambda x: "–" if pd.isna(x) else "heute" if x == 0 else f"vor {int(x)} T"),
+            "Erholung": df.ready.map({"ok": "gut", "reduced": "reduziert", "low": "niedrig", "unknown": "–"}).fillna("–"),
+            "Nächstes Rennen": [f"{r} (in {int(d)} T)" if r and pd.notna(d) else "–" for r, d in zip(df.race, df.race_days)]})
+        st.dataframe(view, hide_index=True, width="stretch")
+        st.caption("📐 Ampelschwellen sind Praxisregeln (Form < −20/−30, Rampe > 6/8 CTL pro Woche, Erholung, Planerfüllung < 60 % oder > 130 %, Pause ≥ 10 Tage, Rennen mit müden Beinen) – sie lenken nur Deine Aufmerksamkeit.")
+        c = st.columns([2, 1, 1])
+        pick = c[0].selectbox("Athlet öffnen", list(df.slug), format_func=lambda x: df.set_index("slug").name[x], label_visibility="collapsed")
+        if c[1].button("Dashboard", icon=":material/space_dashboard:", width="stretch"):
+            _switch_to(pick, "dashboard")
+        if c[2].button("Athletenakte", icon=":material/folder_shared:", width="stretch"):
+            _switch_to(pick, "coachfile")
+    with st.expander("Athlet anlegen", expanded=df.empty or len(df) < 2, icon=":material/person_add:"):
+        with st.form("new_athlete", border=False):
+            c = st.columns([2, 1])
+            nm = c[0].text_input("Name")
+            grp = c[1].text_input("Gruppe (optional)", placeholder="z. B. Marathon, Triathlon")
+            if st.form_submit_button("Anlegen", icon=":material/check:", type="primary") and nm.strip():
+                slug = coach.create_athlete(nm, grp)
+                _switch_to(slug, "athlete")
+        st.caption("Jeder Athlet hat eigene Daten (Workouts, Schwellenwerte, Plan, Wettkämpfe, Garmin-Anmeldung). Nach dem Anlegen unter „Athlet & Daten“ Schwellenwerte eintragen und unter „Quellen“ Daten importieren.")
+    with st.expander("Athlet verwalten", icon=":material/manage_accounts:"):
+        allr = coach.list_athletes(True)
+        sel = st.selectbox("Athlet", [a["slug"] for a in allr], format_func=coach.name_of, key="mg_sel")
+        row = next(a for a in allr if a["slug"] == sel)
+        c = st.columns([2, 1])
+        nn = c[0].text_input("Name", row["name"], key=f"mgn{sel}")
+        gg = c[1].text_input("Gruppe", row.get("group", ""), key=f"mgg{sel}")
+        b = st.columns(3)
+        if b[0].button("Speichern", icon=":material/save:", key=f"mgs{sel}"):
+            coach.update_athlete(sel, name=nn, group=gg)
+            with config.athlete(sel):
+                db.set_setting("athlete_name", nn)
+            st.rerun()
+        if b[1].button("Wiederherstellen" if row.get("archived") else "Archivieren", icon=":material/archive:", key=f"mga{sel}", disabled=sel == "default"):
+            coach.update_athlete(sel, archived=not row.get("archived")); st.rerun()
+        if sel != "default":
+            ok = st.checkbox(f"{row['name']} und alle Daten endgültig löschen", key=f"mgc{sel}")
+            if b[2].button("Löschen", icon=":material/delete_forever:", key=f"mgd{sel}", disabled=not ok):
+                if st.session_state.get("athlete_slug") == sel:
+                    st.session_state["_pending_athlete"] = "default"
+                coach.delete_athlete(sel); st.rerun()
+
+
+NOTE_CATS = ["Beobachtung", "Feedback des Athleten", "Gesundheit/Verletzung", "Planänderung", "Ziel/Wettkampf", "Sonstiges"]
+
+
+def page_coachfile():
+    nm = settings().get("athlete_name") or coach.name_of(ATHLETE)
+    ui.page_header(f"Athletenakte – {nm}", "Profil, Einschränkungen und Trainer-Notizen")
+    s = settings()
+    with st.container(border=True):
+        st.markdown("**Profil**")
+        with st.form("profile_form", border=False):
+            c = st.columns(3)
+            name = c[0].text_input("Name", s.get("athlete_name") or nm)
+            by = c[1].text_input("Geburtsjahr", s.get("athlete_birth_year", ""))
+            sports = c[2].text_input("Sportarten", s.get("athlete_sports", "Laufen+Rad"))
+            goal = st.text_area("Ziele", s.get("athlete_goal", ""), height=80, placeholder="z. B. Marathon unter 3:30 im Oktober, erste Ultra …")
+            lim = st.text_area("Einschränkungen / Verletzungen / Medikation", s.get("athlete_limits", ""), height=80)
+            days = st.pills("Mögliche Trainingstage", ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], selection_mode="multi",
+                            default=[d for d in (s.get("athlete_days") or "").split(",") if d])
+            if st.form_submit_button("Profil speichern", icon=":material/save:", type="primary"):
+                for k, v in dict(athlete_name=name, athlete_birth_year=by, athlete_sports=sports, athlete_goal=goal, athlete_limits=lim, athlete_days=",".join(days or [])).items():
+                    db.set_setting(k, v)
+                coach.update_athlete(ATHLETE, name=name)
+                st.toast("Gespeichert"); st.rerun()
+    mc, rc = macros(), races()
+    ph = macro.phase_on(mc, TODAY)
+    c = st.columns(3)
+    c[0].metric("Aktuelle Phase", macro.phase_label(ph["phase"]) if ph else "–", ph["name"] if ph else "kein Makrozyklus")
+    up = rc[rc.date >= str(TODAY)].sort_values("date") if len(rc) else rc
+    c[1].metric("Nächstes Rennen", f"{up.iloc[0]['priority']}: {up.iloc[0]['name']}" if len(up) else "–", f"in {(date.fromisoformat(up.iloc[0].date) - TODAY).days} Tagen" if len(up) else None)
+    sm = coach.summary(ATHLETE, TODAY)
+    c[2].metric("Ampel", {"rot": "🔴 Aufmerksamkeit", "gelb": "🟡 Beobachten", "grün": "🟢 Unauffällig"}.get(sm["status"], "–"), " · ".join(sm["flags"])[:60])
+    st.markdown("**Trainer-Notizen**")
+    with st.form("note_form", border=False, clear_on_submit=True):
+        c = st.columns([1, 2])
+        nd = c[0].date_input("Datum", TODAY)
+        cat = c[1].selectbox("Kategorie", NOTE_CATS)
+        txt = st.text_area("Notiz", height=80, placeholder="Rückmeldung des Athleten, Beobachtung, vereinbarte Änderung …")
+        pin = st.checkbox("Anpinnen (z. B. Verletzung, wichtige Absprache)")
+        if st.form_submit_button("Notiz speichern", icon=":material/add:") and txt.strip():
+            db.add_note(str(nd), cat, txt.strip(), pin); st.rerun()
+    nt = db.notes_df()
+    if nt.empty:
+        st.caption("Noch keine Notizen.")
+    for r in nt.itertuples():
+        with st.container(border=True):
+            c = st.columns([8, 1, 1])
+            c[0].markdown(f"{'📌 ' if r.pinned else ''}**{r.date}** · {r.category}  \n{ui.esc(r.text)}")
+            if c[1].button("", icon=":material/push_pin:", key=f"pin{r.id}", help="Anpinnen/lösen"):
+                db.toggle_note_pin(int(r.id)); st.rerun()
+            if c[2].button("", icon=":material/delete:", key=f"dn{r.id}", help="Löschen"):
+                db.delete_note(int(r.id)); st.rerun()
+
+
+def page_coachreport():
+    nm = settings().get("athlete_name") or coach.name_of(ATHLETE)
+    ui.page_header(f"Soll/Ist & Bericht – {nm}", "Plan-Erfüllung, Bericht für den Athleten und Plan-Export")
+    comp = coach.weekly_compliance(12, TODAY)
+    if comp.empty or (comp.soll_tss.sum() == 0 and comp.ist_tss.sum() == 0):
+        st.info("Noch keine Plan- oder Trainingsdaten.", icon=":material/event_busy:")
+    else:
+        past = comp[~comp.zukunft]
+        pl_ = past[past.soll_tss > 0]
+        tot = pl_.ist_tss.sum() / pl_.soll_tss.sum() if len(pl_) and pl_.soll_tss.sum() else None
+        ui.stats([("Erfüllung (geplante Wochen)", f"{tot * 100:.0f} %" if tot else "–", "Ist-TSS / Plan-TSS"),
+                  ("Ø Ist-Umfang", f"{past.ist_h.tail(4).mean():.1f} h/Woche", "letzte 4 Wochen"),
+                  ("Geplante Einheiten", str(int(past.soll_n.sum())), "12 Wochen"), ("Absolvierte Einheiten", str(int(past.ist_n.sum())), "12 Wochen")])
+        f = go.Figure()
+        f.add_bar(x=pd.to_datetime(comp.woche), y=comp.soll_tss, name="Soll (Plan)", marker_color=ui.c(1), opacity=.55)
+        f.add_bar(x=pd.to_datetime(comp.woche), y=comp.ist_tss.where(~comp.zukunft), name="Ist", marker_color=ui.c(2))
+        f.update_layout(barmode="group"); f.update_yaxes(title="TSS pro Woche")
+        ui.chart(ui.style(f, 300, title="Wochenlast: Soll vs. Ist"))
+        notes = []
+        if tot is not None and tot < .7:
+            notes.append(insights.Insight("warn", f"Nur {tot * 100:.0f} % der geplanten Last wurden absolviert – Plan zu ehrgeizig oder Alltag/Gesundheit im Weg? Mit dem Athleten klären (📐 Praxisregel)."))
+        elif tot is not None and tot > 1.2:
+            notes.append(insights.Insight("warn", f"Der Athlet trainiert {((tot - 1) * 100):.0f} % mehr als geplant – Übertrainingsrisiko prüfen, Plan oder Absprache anpassen (📐)."))
+        elif tot is not None:
+            notes.append(insights.Insight("good", f"Plan wird zu {tot * 100:.0f} % erfüllt – im üblichen Rahmen."))
+        if notes:
+            show(notes)
+        with st.expander("Wochentabelle", icon=":material/table:"):
+            t = comp.assign(Woche=comp.woche.astype(str), Erfüllung=(comp.erfuellung * 100).round(0))
+            st.dataframe(t[["Woche", "soll_tss", "ist_tss", "Erfüllung", "soll_h", "ist_h", "soll_n", "ist_n"]].rename(columns=dict(
+                soll_tss="Soll TSS", ist_tss="Ist TSS", soll_h="Soll h", ist_h="Ist h", soll_n="Soll Einh.", ist_n="Ist Einh.")), hide_index=True, width="stretch")
+        sc = coach.session_compliance(28, TODAY)
+        if len(sc):
+            st.markdown("**Einheiten der letzten 4 Wochen**")
+            sc = sc.assign(Erfüllung=(sc.Erfüllung * 100).round(0))
+            st.dataframe(sc, hide_index=True, width="stretch")
+            st.caption("Zuordnung: gleiche Sportart, ±1 Tag; „abweichend“ = Ist-TSS außerhalb 75–125 % des Plans.")
+    st.markdown("**Export**")
+    c = st.columns(3)
+    c[0].download_button("Bericht (HTML)", coach.report_html(ATHLETE, 8, TODAY), file_name=f"bericht_{ATHLETE}_{TODAY}.html", mime="text/html", icon=":material/description:", width="stretch",
+                         help="Im Browser öffnen und als PDF drucken/senden.")
+    c[1].download_button("Plan (CSV)", coach.plan_csv(str(TODAY)), file_name=f"plan_{ATHLETE}.csv", mime="text/csv", icon=":material/table:", width="stretch")
+    c[2].download_button("Plan (Kalender .ics)", coach.plan_ics(nm, str(TODAY)), file_name=f"plan_{ATHLETE}.ics", mime="text/calendar", icon=":material/calendar_add_on:", width="stretch",
+                         help="Importierbar in Apple/Google/Outlook-Kalender.")
+    with st.expander("Plan als Vorlage zu einem anderen Athleten kopieren", icon=":material/content_copy:"):
+        others = [a["slug"] for a in coach.list_athletes() if a["slug"] != ATHLETE]
+        if not others:
+            st.caption("Lege zuerst einen weiteren Athleten an.")
+        else:
+            c = st.columns(3)
+            dst = c[0].selectbox("Zu Athlet", others, format_func=coach.name_of)
+            frm = c[1].date_input("Einheiten ab", TODAY)
+            shift = c[2].number_input("Datum verschieben um (Tage)", -365, 365, 0, 7, help="z. B. 7 = eine Woche später; Vielfache von 7 erhalten die Wochentage.")
+            st.caption("Bereits vorhandene Einträge des Ziel-Athleten bleiben erhalten. Die Intensität (TSS/h) ist an dessen Schwellenwerte nicht angepasst – bitte prüfen.")
+            if st.button("Kopieren", icon=":material/content_copy:", type="primary"):
+                n = coach.copy_plan(ATHLETE, dst, int(shift), str(frm))
+                st.toast(f"{n} Einheiten zu {coach.name_of(dst)} kopiert")
+
+
 def page_macro():
     ui.page_header("Makrozyklen", "Saison in Phasen planen – mit Richtwerten aus „Training for the Uphill Athlete“ und Deiner Entscheidung, welche Regeln gelten")
     explain("Makrozyklen")
@@ -1541,7 +1748,7 @@ def page_macro():
 
 def page_plan():
     ui.page_header("Planung", "Einheiten aus der Bibliothek in den Kalender ziehen, Dauer und Intervalle anpassen – der Plan wird automatisch gespeichert")
-    token = st.session_state.setdefault("plan_token", 0)
+    token = f"{ATHLETE}:{st.session_state.setdefault('plan_token', 0)}"
     s = settings()
     try:
         fuel_defs = json.loads(s.get("fuel_defs") or "{}")
@@ -1701,6 +1908,7 @@ def page_athlete():
         c = st.columns([1, 1, 1, 1])
         days = c[0].number_input("Tage zurück", 1, 3650, 30)
         env = dict(os.environ)
+        env["WKOLOCAL_HOME"] = str(config.ROOT)          # Sync läuft für den gewählten Athleten
         if not any(config.TOKEN_DIR.glob("*")):
             st.info("Garmin ist noch nicht angemeldet: E-Mail und Passwort eingeben und „Garmin Connect“ klicken. Bei 2FA erscheint danach ein Feld für den Code. "
                     "Das Passwort wird nicht gespeichert, nur das Anmelde-Token.", icon=":material/lock:")
@@ -1823,13 +2031,24 @@ SPEC = [("Übersicht", [("dashboard", "Dashboard", ":material/space_dashboard:",
                      ("progress", "Fortschritt", ":material/trending_up:", page_progress)]),
         ("Planung", [("plan", "Planung & Prognose", ":material/event:", page_plan),
                     ("macro", "Makrozyklen", ":material/timeline:", page_macro)]),
+        ("Trainer", [("team", "Teamübersicht", ":material/groups:", page_team),
+                     ("coachfile", "Athletenakte", ":material/folder_shared:", page_coachfile),
+                     ("coachreport", "Soll/Ist & Bericht", ":material/summarize:", page_coachreport)]),
         ("Daten", [("athlete", "Athlet & Daten", ":material/person:", page_athlete),
                    ("sources", "Quellen & Evidenz", ":material/menu_book:", page_sources)])]
 PAGE = {key: st.Page(guarded(key, fn), title=title, icon=icon, url_path=key, default=key == "dashboard")
         for _, items in SPEC for key, title, icon, fn in items}
 nav = st.navigation({sec: [PAGE[k] for k, *_ in items] for sec, items in SPEC}, expanded=True)
+if "_goto" in st.session_state:
+    st.switch_page(PAGE[st.session_state.pop("_goto")])
+
+def _on_athlete():
+    st.session_state["plan_token"] = st.session_state.get("plan_token", 0) + 1
+
 
 with st.sidebar:
+    if len(_slugs) > 1:
+        st.selectbox("Athlet", _slugs, format_func=coach.name_of, key="athlete_slug", on_change=_on_athlete, label_visibility="collapsed")
     all_w = W()
     if all_w.empty:
         WK, RNG = all_w, None

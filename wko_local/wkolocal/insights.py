@@ -505,6 +505,11 @@ Die PMC-Prognose zeigt Fitness (CTL) und Form (TSB) am Renntag – abhängig von
 **Idee:** Die Saison wird in Phasen geteilt (Übergang → Grundlage → Grundlage + Intensität → Spezifik → Taper → Wettkampf), jede mit eigenem Schwerpunkt. Innerhalb der Phasen wechseln Aufbau- und Entlastungswochen (meist 3:1).
 **So geht's:** Phasen von Hand anlegen oder aus Deinem A-Rennen rückwärts vorschlagen lassen. Die aktuelle Phase zeigt Richtwerte für Umfang, Intensität und Kraft. Unter „Regel-Abgleich“ entscheidest Du bei jedem Punkt, ob die bisherige App-Regel oder die Buch-Regel gelten soll.
 **Einordnung:** Die Richtwerte stammen aus einem Trainingsbuch (Trainerpraxis/Expertenmeinung, 📖), nicht aus kontrollierten Studien. Sie sind Startwerte und gehören an Deine Reaktion angepasst.""",
+"Trainer": """
+**Betrieb:** Jeder Athlet hat eigene Daten (Workouts, Schwellenwerte, Plan, Rennen, Garmin-Anmeldung). Oben links wählst Du den Athleten; alle Ansichten gelten dann für ihn.
+**Ampel:** Rot = sofort ansehen (Form < −30, Rampe > 8 CTL/Woche oder niedrige Erholung), Gelb = beobachten, Grün = unauffällig. Die Schwellen sind Praxisregeln (📐), keine Studienwerte.
+**Arbeitsablauf:** Morgens Teamübersicht → auffällige Athleten öffnen → Plan unter „Planung“ anpassen → Notiz in der Athletenakte → Bericht oder Plan (.ics) an den Athleten schicken.
+**Datenschutz:** Alle Daten bleiben lokal auf diesem Rechner. Hole Dir von Athleten eine Einwilligung für die Verarbeitung ihrer Gesundheitsdaten (HRV, Schlaf).""",
 "Athlet & Daten": """
 Gute Analyse braucht gute Eingangsdaten: aktuelle FTP (alle 6–12 Wochen prüfen), Gewicht, bei Läufen Schwellenpace und Lauf-LTHR. Nach Änderungen „Neu berechnen“ klicken, damit alte Einheiten mit den Werten ihrer Zeit bewertet werden.""",
 }

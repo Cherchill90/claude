@@ -127,3 +127,11 @@ Der Tab **Regel-Abgleich** listet Punkte, in denen das Buch von bisherigen App-R
 Buch-Inhalte sind Trainerpraxis (📖), keine kontrollierten Studien.
 
 **Makrozyklen → Planung:** Im Tab „In Planung übernehmen“ erzeugt die App aus den Phasen einen kompletten Wochenplan mit Bibliothekseinheiten (lange Einheit, lockere Einheiten, Intensität je Phase, Entlastungs-/Taper-Wochen, Rennwoche) und legt ihn in den Planungskalender. Früher erzeugte Einheiten (Kennung `mc…`) werden ersetzt, manuell angelegte bleiben erhalten.
+
+## Trainer-Betrieb (mehrere Athleten)
+- **Athleten:** Jeder Athlet hat eigene Daten (Workouts, Schwellenwerte, Plan, Wettkämpfe, Notizen, Garmin-Anmeldung) unter `data/athletes/<name>/`. Deine bisherigen Daten bleiben als „Standard“ unverändert. Die Auswahl steht oben in der Seitenleiste.
+- **Trainer → Teamübersicht:** Ampel je Athlet (Form, Rampe, Erholung, Planerfüllung, Pause, Rennen), Athleten anlegen, archivieren, löschen.
+- **Trainer → Athletenakte:** Profil (Ziele, Einschränkungen, Trainingstage) und Trainer-Notizen mit Kategorien und Anpinnen.
+- **Trainer → Soll/Ist & Bericht:** Plan-Erfüllung je Woche und Einheit, HTML-Bericht (als PDF druckbar), Plan als CSV oder Kalenderdatei (.ics), Plan als Vorlage zu einem anderen Athleten kopieren.
+- Garmin-/Datei-Import läuft immer für den gewählten Athleten. Die Ampelschwellen sind Praxisregeln (📐).
+- Alle Daten bleiben lokal; Einwilligung der Athleten zur Verarbeitung von Gesundheitsdaten (HRV, Schlaf) einholen.

@@ -575,3 +575,35 @@ def test_generated_plan_uses_book_variety(tmp_path):
         assert any(l in (10, 11) for l in by_type["T"])                         # Taper: Intensität bleibt (Q36)
         assert not any(l in (10, 12, 13, 14, 15, 16, 17, 18, 22) for l in by_type["U"])
     assert any("Steigerungsläufe" in i["note"] or "Hügelsprints" in i["note"] for i in n)
+
+
+def test_coach_multi_athlete(tmp_path, monkeypatch):
+    from datetime import date, timedelta
+    from wkolocal import config, coach, db, demo
+    monkeypatch.setattr(config, "BASE", tmp_path)
+    monkeypatch.setattr(config, "ATHLETES_DIR", tmp_path / "athletes")
+    monkeypatch.setattr(config, "REGISTRY", tmp_path / "athletes.json")
+    config.use_athlete("default")
+    a = coach.create_athlete("Anna Läufer")
+    b = coach.create_athlete("Anna Läufer")
+    assert a == "anna-laeufer" and b == "anna-laeufer-2" and [x["slug"] for x in coach.list_athletes()] == ["default", a, b]
+    with config.athlete(a):
+        demo.generate(120)
+        db.add_note(str(date.today()), "Beobachtung", "Wade zwickt", True)
+        assert len(db.notes_df()) == 1
+        db.add_planned(str(date.today() + timedelta(days=2)), "Test", 50, "Running")
+    with config.athlete(b):
+        assert db.workouts_df().empty and db.notes_df().empty            # getrennte Datenbanken
+    assert config.CURRENT == "default"
+    df = coach.team_overview()
+    assert set(df.slug) == {"default", a, b} and df.set_index("slug").status[a] in ("rot", "gelb", "grün")
+    assert coach.copy_plan(a, b, 7) == 1
+    with config.athlete(b):
+        assert len(db.plan_items_df()) == 1
+    with config.athlete(a):
+        csv, ics, html_ = coach.plan_csv(), coach.plan_ics("Anna"), coach.report_html(a)
+        assert "Test" in csv and "BEGIN:VEVENT" in ics and "Trainingsbericht" in html_ and "Wade" in html_
+        assert len(coach.weekly_compliance(4)) >= 4
+    coach.delete_athlete(b)
+    assert b not in [x["slug"] for x in coach.list_athletes()] and not config.athlete_root(b).exists()
+    config.use_athlete("default")
