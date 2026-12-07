@@ -44,13 +44,16 @@ Auf dem Mac können Sie Ollama Studio als richtige App bauen. Sie bekommt ein ei
 
 **Einmalig bauen (ca. 2 Minuten):**
 1. Öffnen Sie das Programm **Terminal**: Cmd+Leertaste → „Terminal“ → Enter.
-2. Tippen Sie `sh ` (mit Leerzeichen dahinter).
-3. Ziehen Sie die Datei **`ollama-studio/mac/build-app.sh`** aus dem Finder ins Terminal-Fenster und drücken Sie **Enter**.
-4. Falls ein Fenster „Entwicklerwerkzeuge installieren“ erscheint:
+2. Kopieren Sie diese **eine Zeile** ins Terminal und drücken Sie **Enter**:
+   ```
+   cd ~/Downloads && curl -fL https://codeload.github.com/cherchill90/claude/tar.gz/refs/heads/claude/affectionate-carson-2jn5vz | tar -xz && sh claude-claude-affectionate-carson-2jn5vz/ollama-studio/mac/build-app.sh
+   ```
+   Der Befehl lädt Ollama Studio in Ihren Downloads-Ordner und baut die App.
+3. Falls ein Fenster „Entwicklerwerkzeuge installieren“ erscheint:
    1. Klicken Sie auf **Installieren** und warten Sie, bis die Installation fertig ist.
-   2. Wiederholen Sie dann Schritt 2 und 3.
+   2. Wiederholen Sie dann Schritt 2.
    Die Werkzeuge bringen auch Python mit. Die Python-Installation aus Teil 1 ist auf dem Mac dann nicht nötig.
-5. Die Frage „In den Programme-Ordner kopieren?“ beantworten Sie mit **j** und Enter.
+4. Die Frage „In den Programme-Ordner kopieren?“ beantworten Sie mit **j** und Enter.
 
 **Benutzen:** Starten Sie **Ollama Studio** wie jede andere App, über Launchpad oder den Programme-Ordner. Für schnellen Zugriff können Sie es ins Dock ziehen.
 Beim Schließen des Fensters wird alles beendet.
