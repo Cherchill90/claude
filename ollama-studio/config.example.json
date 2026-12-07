@@ -1,0 +1,7 @@
+{
+  "ollama_url": "http://127.0.0.1:11434",
+  "allowed_roots": ["~/Documents", "~/Desktop"],
+  "auto_approve": ["list_directory", "read_file", "search_files", "system_info"],
+  "command_timeout": 120,
+  "max_output_chars": 20000
+}

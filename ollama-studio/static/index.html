@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="api-token" content="__TOKEN__">
+  <title>Ollama Studio</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <button id="newChat" class="primary">+ Neuer Chat</button>
+    <ul id="chatList"></ul>
+    <button id="openSettings" class="ghost">⚙ Einstellungen</button>
+  </aside>
+
+  <main>
+    <header>
+      <select id="modelSelect" title="Modell"></select>
+      <label class="toggle" title="Modell darf Werkzeuge (Dateien, Programme) nutzen"><input type="checkbox" id="toolsToggle" checked> Werkzeuge</label>
+      <label class="toggle" title="Denkprozess anzeigen (nur bei Reasoning-Modellen)"><input type="checkbox" id="thinkToggle"> Denken</label>
+      <span id="status"></span>
+    </header>
+
+    <section id="messages" aria-live="polite"></section>
+
+    <form id="composer">
+      <div id="attachments"></div>
+      <div class="row">
+        <label class="attach" title="Datei oder Bild anhängen">📎<input type="file" id="fileInput" multiple hidden></label>
+        <textarea id="input" rows="1" placeholder="Nachricht… (Enter senden, Shift+Enter neue Zeile)"></textarea>
+        <button type="submit" id="sendBtn" class="primary">Senden</button>
+        <button type="button" id="stopBtn" class="danger" hidden>Stopp</button>
+      </div>
+    </form>
+  </main>
+
+  <dialog id="approvalDialog">
+    <h3>Das Modell möchte eine Aktion ausführen</h3>
+    <pre id="approvalText"></pre>
+    <div class="actions">
+      <button value="deny" class="ghost" id="denyBtn">Ablehnen</button>
+      <button value="always" class="ghost" id="alwaysBtn" title="Dieses Werkzeug für diesen Chat nicht mehr nachfragen">Für diesen Chat erlauben</button>
+      <button value="allow" class="primary" id="allowBtn">Einmal erlauben</button>
+    </div>
+  </dialog>
+
+  <dialog id="settingsDialog">
+    <h3>Einstellungen</h3>
+    <label>Ollama-Adresse <input id="setUrl" type="text"></label>
+    <label>Freigegebene Ordner (einer pro Zeile)<textarea id="setRoots" rows="3"></textarea></label>
+    <fieldset>
+      <legend>Ohne Rückfrage erlaubt</legend>
+      <div id="setAuto"></div>
+      <small>Empfehlung: nur lesende Werkzeuge. Schreiben, Befehle und Programmstarts sollten bestätigt werden.</small>
+    </fieldset>
+    <label>Systemprompt<textarea id="setSystem" rows="5"></textarea></label>
+    <div class="grid2">
+      <label>Temperatur <input id="setTemp" type="number" step="0.1" min="0" max="2"></label>
+      <label>Kontextlänge (num_ctx) <input id="setCtx" type="number" step="1024" min="0" placeholder="Standard"></label>
+      <label>Max. Werkzeug-Schritte pro Antwort <input id="setSteps" type="number" min="1" max="50"></label>
+    </div>
+    <div class="actions">
+      <button class="ghost" id="cancelSettings" type="button">Abbrechen</button>
+      <button class="primary" id="saveSettings" type="button">Speichern</button>
+    </div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
