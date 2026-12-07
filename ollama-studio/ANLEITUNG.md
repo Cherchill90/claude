@@ -38,6 +38,28 @@ So prüfen Sie die Installation: Tippen Sie in der Eingabeaufforderung `python -
 
 **Beenden:** Schließen Sie das schwarze Fenster (oder drücken Sie darin Strg+C).
 
+## Teil 2b: Als Mac-App (statt Teil 2)
+
+Auf dem Mac können Sie Ollama Studio als richtige App bauen. Sie bekommt ein eigenes Fenster und ein eigenes Symbol im Dock, und Sie brauchen weder Browser noch Terminal-Fenster.
+
+**Einmalig bauen (ca. 2 Minuten):**
+1. Öffnen Sie das Programm **Terminal**: Cmd+Leertaste → „Terminal“ → Enter.
+2. Tippen Sie `sh ` (mit Leerzeichen dahinter).
+3. Ziehen Sie die Datei **`ollama-studio/mac/build-app.sh`** aus dem Finder ins Terminal-Fenster und drücken Sie **Enter**.
+4. Falls ein Fenster „Entwicklerwerkzeuge installieren“ erscheint:
+   1. Klicken Sie auf **Installieren** und warten Sie, bis die Installation fertig ist.
+   2. Wiederholen Sie dann Schritt 2 und 3.
+   Die Werkzeuge bringen auch Python mit. Die Python-Installation aus Teil 1 ist auf dem Mac dann nicht nötig.
+5. Die Frage „In den Programme-Ordner kopieren?“ beantworten Sie mit **j** und Enter.
+
+**Benutzen:** Starten Sie **Ollama Studio** wie jede andere App, über Launchpad oder den Programme-Ordner. Für schnellen Zugriff können Sie es ins Dock ziehen.
+Beim Schließen des Fensters wird alles beendet.
+
+**Gut zu wissen:**
+- Wenn das Modell zum ersten Mal auf „Dokumente“ oder „Schreibtisch“ zugreift, fragt macOS nach. Klicken Sie auf **Erlauben**.
+- Einstellungen und freigegebene Ordner werden hier gespeichert: Menü **Ollama Studio → Konfigurationsordner öffnen**.
+- Nach einem Update des `ollama-studio`-Ordners führen Sie das Bau-Skript einfach erneut aus.
+
 ## Teil 3: Erste Einrichtung (empfohlen, 1 Minute)
 
 1. Klicken Sie unten links auf **⚙ Einstellungen**.
@@ -91,3 +113,5 @@ Unter jeder Antwort sehen Sie aufklappbare Kästchen (▸ Werkzeug: …). Dort s
 | Das Modell benutzt keine Werkzeuge | Haken „Werkzeuge“ prüfen. Ein anderes Modell wählen (z. B. `qwen3`, `llama3.1`). Die Statuszeile zeigt, ob das Modell Werkzeuge unterstützt. |
 | „Zugriff verweigert … außerhalb der freigegebenen Ordner“ | Ordner unter ⚙ Einstellungen freigeben. |
 | Antworten sind sehr langsam | Ein kleineres Modell wählen (z. B. `qwen3:4b`). |
+| Mac-App zeigt „Python 3 wurde nicht gefunden“ | Im Terminal `xcode-select --install` ausführen, danach die App neu starten. |
+| Mac-App zeigt „Server wurde unerwartet beendet“ | Fehlertext notieren. Prüfen, ob Ollama Studio zusätzlich noch im Terminal läuft, und es dort beenden. |

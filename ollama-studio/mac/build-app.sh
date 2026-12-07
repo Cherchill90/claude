@@ -16,7 +16,7 @@ fi
 echo "==> Kompiliere App"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/app"
-xcrun swiftc -O -o "$APP/Contents/MacOS/OllamaStudio" OllamaStudio.swift \
+xcrun swiftc -O -o "$APP/Contents/MacOS/OllamaStudio" main.swift \
   -framework Cocoa -framework WebKit -target "$(uname -m)-apple-macos11.0"
 
 echo "==> Kopiere Programmdateien"
@@ -38,6 +38,7 @@ codesign --force --deep --sign - "$APP"
 
 echo ""
 echo "Fertig: $APP"
+[ -n "$CI" ] && exit 0
 printf "In den Programme-Ordner kopieren? [j/N] "
 read -r answer || answer=""
 case "$answer" in
