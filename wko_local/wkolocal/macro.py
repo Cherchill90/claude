@@ -277,3 +277,158 @@ def check_weekly_increase(volumes: list[tuple[date, float]]) -> list[str]:
         if run_up == 4:
             msgs.append(f"Woche ab {wk:%d.%m.}: 4. Steigerungswoche in Folge – laut Buch spätestens jetzt eine Entlastungswoche.")
     return msgs
+
+
+# ------------------------------------------------------------------ Makrozyklen → konkreter Wochenplan (Bibliothekseinheiten)
+# Bausteine je Sportart (Bibliotheks-Nummern). z3 = Schwellen-/Tempoeinheit, z4 = kurze harte Intervalle, sprint = Hügel-/Antritts-Sprints.
+UNITS_FOR = {
+    "Running": dict(easy=2, steady=1, long=5, long2=4, z3=10, z4=17, sprint=31, activation=9, recovery=2),
+    "Cycling": dict(easy=37, steady=36, long=35, long2=34, z3=41, z4=43, sprint=39, activation=37, recovery=37),
+}
+BREAK_FACTOR = {"kein Bruch (100 %)": 1.0, "≤ 2 Wochen Pause / Sportartwechsel (80 %)": 0.8, "> 4 Wochen Pause (50 %)": 0.5}
+
+
+def plan_weeks(macros, start: date, v0_h: float, peak_h: float, break_factor: float = 1.0) -> list[dict]:
+    """Wochen mit Typ und Soll-Umfang (h) über alle Makrozyklen ab `start` (Montag). Buch: ≤ ~8–10 %/Woche, R-Woche ≈ −50 %, Taper-Verlauf."""
+    if macros is None or len(macros) == 0:
+        return []
+    last = max(_d(x) for x in macros.end)
+    wk = max(monday(start), monday(min(_d(x) for x in macros.start)))
+    out, build, peak_seen = [], v0_h * break_factor, v0_h * break_factor
+    first = True
+    while wk <= last:
+        p = phase_on(macros, wk + timedelta(days=3)) or phase_on(macros, wk)
+        if p is None:
+            wk += timedelta(weeks=1)
+            continue
+        k, t = p["phase"], week_type(macros, wk + timedelta(days=3)) or "B"
+        n_left = (monday(_d(p["end"])) - wk).days // 7
+        if first:
+            v, first = build, False
+        elif t == "R":
+            v = 0.5 * peak_seen if k != "recovery" else 0.4 * peak_seen
+        elif t in ("T",):
+            v = (0.7 if n_left >= 1 else 0.6) * peak_seen
+        elif t == "G":
+            v = 0.5 * peak_seen
+        elif k == "competition":
+            v = 0.7 * peak_seen
+        elif k == "specific":
+            v = min(peak_seen, peak_h)
+        else:
+            step = 1.07 if k == "transition" else 1.08
+            v = min(build * step, peak_h)
+        if t not in ("R", "T", "G") and k not in ("recovery", "competition"):
+            build = v
+            peak_seen = max(peak_seen, v) if k != "transition" else max(peak_seen, v)
+        out.append(dict(woche=wk, phase=k, typ=t, h=round(v, 2), name=p["name"]))
+        wk += timedelta(weeks=1)
+    return out
+
+
+def _week_sessions(t: str, k: str, v_h: float, days: list[int], u: dict, long_event: bool, hard_cap: int) -> list[dict]:
+    """Einheiten einer Woche: [{dow, unit, minutes|None, note}]. dow 0=Mo. `days` = Trainingstage (sortiert)."""
+    mins = v_h * 60
+    days = sorted(days)
+    if not days or mins < 20:
+        return []
+    sat = 5 if 5 in days else days[-1]
+    sun = 6 if 6 in days and 6 != sat else None
+    sess: list[dict] = []
+    used = {sat}
+    fixed = 0.0
+
+    def put(dow, unit, minutes=None, note=""):
+        sess.append(dict(dow=dow, unit=unit, minutes=minutes, note=note))
+
+    long_share = 0.30 if len(days) >= 5 else 0.35 if len(days) == 4 else 0.40
+    if t == "S" and long_event and sun is not None:
+        put(sat, u["long"], mins * 0.40, "Back-to-back, Tag 1 (zusammen 60–80 % des Wochenumfangs)")
+        put(sun, u["long2"], mins * 0.30, "Back-to-back, Tag 2")
+        used.add(sun); long_share = 0
+    elif t == "T":
+        put(sat, u["long"], mins * 0.50, "Taper: lange Einheit ≈ 50 % des Wochenumfangs")
+    elif t == "G":
+        put(sat, u["activation"], None, "Rennwoche: kurz aktivieren, nichts Neues")
+    elif t == "R":
+        put(sat, u["long"], mins * 0.40, "Entlastungswoche: lange Einheit spät in der Woche, ca. 40 %")
+    elif t == "U":
+        put(sat, u["long"], mins * 0.25, "Übergang: eine lange Einheit ≈ 25 % des Wochenumfangs, locker")
+    else:
+        put(sat, u["long"], mins * long_share, f"Lange Einheit ≈ {long_share * 100:.0f} % des Wochenumfangs")
+    hard = 0
+    cand = [d for d in days if d not in used]
+    # harte Einheit: mind. 2 Tage von den Langen entfernt, nicht am Tag davor
+    def far(d):  # Abstand zu Lang-Tagen
+        return min(abs(d - x) for x in used) if used else 9
+    spec = []
+    if t == "I" and hard_cap >= 1:
+        spec.append(("z3", "Zone 3 (Buch: Einstieg ≈ 5 % des Wochenumfangs, danach +10 %/Woche)"))
+        if hard_cap >= 2: spec.append(("z3", "zweite Zone-3-Einheit (nur bei LT-Lücke ≤ 10 %)"))
+        spec.append(("sprint", "1 Hügelsprint-Einheit (Kraft-/Technikreiz)"))
+    elif t == "S" and hard_cap >= 1:
+        spec.append(("z4", "Zone 4 (≥ 72 h Abstand zu den Langeinheiten)"))
+        if not long_event: spec.append(("z4", "zweite Zone-4-Einheit (kurze Rennen)"))
+        spec.append(("sprint", "1 Hügelsprint-Einheit"))
+    elif t == "T":
+        spec.append(("z3", "Taper: kurze Schärfung, Intensitätsumfang ≈ −30 %/Woche"))
+    elif t == "R":
+        spec.append(("sprint", "Entlastung: Hügelsprints nur halber Umfang, spät in der Woche"))
+    elif t == "G":
+        spec = []
+    placed = []
+    for key, note in spec:
+        pool = [d for d in cand if d not in placed]
+        if not pool:
+            break
+        # möglichst weit von Langeinheiten und anderen harten Einheiten entfernt
+        d = max(pool, key=lambda x: min([abs(x - y) for y in list(used) + placed] or [9]))
+        placed.append(d)
+        put(d, u[key], None, note)
+        hard += key != "sprint"
+    rest = [d for d in cand if d not in placed]
+    if t == "G":
+        rest = rest[:2]
+    used_min = sum((s["minutes"] or 0) for s in sess)
+    # Dauer fester Einheiten (Bibliotheksdauer) von der Restmenge abziehen: übernimmt der Aufrufer über unit_minutes
+    return dict(sessions=sess, rest=rest, used=used_min)
+
+
+def build_items(weeks: list[dict], sport: str, days: list[int], long_event: bool, lt1: float | None, lt2: float | None, macros,
+                lib: dict[int, dict]) -> list[dict]:
+    """Planeinträge (für planner.normalise) aus den Wochen. Feste Intervall-/Sprinteinheiten behalten ihre Bibliotheksdauer."""
+    import re
+    u = UNITS_FOR[sport]
+    items: list[dict] = []
+    for w in weeks:
+        k, t, mon = w["phase"], w["typ"], w["woche"]
+        hard_cap = max_hard_per_week(macros, mon + timedelta(days=2), lt1, lt2)
+        ws = _week_sessions(t, k, w["h"], days, u, long_event, hard_cap)
+        if not ws:
+            continue
+        sess, rest = ws["sessions"], ws["rest"]
+        fixed = sum(lib[s["unit"]]["duration"] for s in sess if s["minutes"] is None and s["unit"] in lib)
+        used = sum(s["minutes"] or 0 for s in sess)
+        left = max(w["h"] * 60 - fixed - used, 0)
+        if rest:
+            cap = 40 if t == "G" else 75 if t in ("R", "T") else 1e9
+            per = min(left / len(rest), cap)
+            while rest and per < 30 and len(rest) > 1:                       # lieber weniger, aber sinnvoll lange Einheiten
+                rest = rest[:-1]; per = min(left / len(rest), cap)
+            for j, d in enumerate(rest):
+                kind = "recovery" if (t in ("R", "T", "G") or j % 2 == 1) else "easy"
+                sess.append(dict(dow=d, unit=u[kind], minutes=max(20, round(per / 5) * 5),
+                                 note="Locker; Erholungseinheit: danach besser fühlen als vorher" if kind == "recovery" else "Zone 1 (bei großer LT-Lücke Zone 2)"))
+        label = f"{w['typ']}-Woche · {phase_label(k)} · Soll {w['h']:.1f} h"
+        for i, s in enumerate(sorted(sess, key=lambda x: x["dow"])):
+            lb = lib.get(s["unit"])
+            if not lb:
+                continue
+            day = mon + timedelta(days=s["dow"])
+            note = s["note"] + (" · " + label if i == 0 else "")
+            if i == 0:
+                note += " · Kraft: " + GUIDE[k]["strength"]
+            dur = float(s["minutes"]) if s["minutes"] else float(lb["duration"])
+            uid = re.sub(r"[^A-Za-z0-9]", "", f"mc{day:%y%m%d}{s['unit']}")
+            items.append(dict(uid=uid, date=str(day), lib_id=s["unit"], title=lb["title"], sport=lb["sport"], duration=round(dur), note=note))
+    return items

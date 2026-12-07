@@ -527,3 +527,26 @@ def test_rule_decisions_switch_behaviour(tmp_path, monkeypatch):
     assert len(db.macros_df()) == 1
     db.replace_macros([dict(name="x", phase="taper", start="2027-03-01", end="2027-03-14")])
     assert db.macros_df().phase.tolist() == ["taper"]
+
+
+def test_macro_generates_plan_into_calendar(tmp_path, monkeypatch):
+    from datetime import date, timedelta
+    import pandas as pd
+    from wkolocal import config, db, macro, planner
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.sqlite")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    rows, _ = macro.suggest(date(2027, 6, 13), date(2026, 12, 7), 4, True)
+    mc = pd.DataFrame([dict(id=i, **{"goal": "", "notes": "", **r}) for i, r in enumerate(rows)])
+    wks = macro.plan_weeks(mc, date(2026, 12, 7), 4.0, 7.0, 0.8)
+    types = [w["typ"] for w in wks]
+    assert types[0] == "U" and "R" in types and types[-2:] == ["T", "G"]
+    assert max(w["h"] for w in wks) <= 7.0
+    builds = [w["h"] for w in wks if w["typ"] in ("U", "B")]
+    assert all(b <= a * 1.09 + 1e-9 for a, b in zip(builds, builds[1:]) if b > a)      # ≤ ~8 % je Woche
+    lib = planner.lib_index()
+    items = macro.build_items(wks, "Running", [1, 3, 5, 6], True, 145, 165, mc, lib)
+    n = planner.normalise(items, lib)
+    assert len(n) == len(items) and all(i["tss"] is not None for i in n)
+    assert not any(i["lib_id"] in (10, 17) for i in n if i["date"] < "2027-04-12")      # keine Intensität in Übergang/Basis
+    planner.save(items)
+    assert len(db.plan_items_df()) == len(items)

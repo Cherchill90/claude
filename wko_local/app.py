@@ -1339,7 +1339,7 @@ def page_macro():
     rc = races()
     s = settings()
     flt = lambda k: float(s.get(k) or 0) or None
-    tab_plan, tab_guide, tab_rules = st.tabs(["Zeitplan", "Richtwerte je Phase", "Regel-Abgleich"])
+    tab_plan, tab_gen, tab_guide, tab_rules = st.tabs(["Zeitplan", "In Planung übernehmen", "Richtwerte je Phase", "Regel-Abgleich"])
 
     with tab_plan:
         ph = macro.phase_on(mc, TODAY)
@@ -1440,6 +1440,65 @@ def page_macro():
                     db.update_macro(sel.id, name=nn, phase=nph, start=str(ns), end=str(ne)); st.rerun()
                 if b[1].button("Phase löschen", icon=":material/delete:", key=f"mdel{sel.id}"):
                     db.delete_macro(sel.id); st.rerun()
+
+    with tab_gen:
+        if mc.empty:
+            st.info("Lege zuerst im Tab „Zeitplan“ Phasen an (oder lass sie aus einem A-Rennen vorschlagen).", icon=":material/timeline:")
+        else:
+            st.markdown("Erzeugt aus den Makrozyklen einen **vollständigen Wochenplan mit Bibliothekseinheiten** (lange Einheit, lockere Einheiten, Intensität je Phase, Entlastungs- und Taper-Wochen) "
+                        "und legt ihn in den Planungskalender. Danach kannst Du jede Einheit dort verschieben, tauschen oder anpassen.")
+            st.caption("📖 Aufbau nach dem Buch: ≤ 8 % Steigerung/Woche, Entlastungswoche ≈ −50 %, lange Einheit 30–40 %, Intensität nur wie in der Phase erlaubt. Startwerte, keine individuelle Vorhersage.")
+            sw = W(TODAY - timedelta(days=28), TODAY)
+            sp_sel = st.segmented_control("Sportart", ["Running", "Cycling"], default="Running", required=True, format_func={"Running": "Laufen", "Cycling": "Rad"}.get, key="gen_sport")
+            hrs = float(sw[sw.sport == sp_sel].duration_s.sum() / 3600 / 4) if len(sw) else 0.0
+            c = st.columns(4)
+            v0 = c[0].number_input("Aktueller Wochenumfang (h)", 0.5, 30.0, float(round(max(hrs, 3.0), 1)), 0.5, help=f"Vorbelegt mit Deinem Ø der letzten 4 Wochen ({hrs:.1f} h).")
+            peak = c[1].number_input("Spitzenwoche (h)", 1.0, 40.0, float(round(max(v0 * 1.6, v0 + 1), 1)), 0.5, help="Obergrenze des Aufbaus; das Buch rät, nicht schneller als ~10 %/Woche zu steigern.")
+            brk = c[2].selectbox("Start nach …", list(macro.BREAK_FACTOR), index=0)
+            long_ev = c[3].toggle("Langes Rennen / Ultra", value=True, key="gen_long")
+            dnames = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+            dsel = st.pills("Trainingstage", dnames, selection_mode="multi", default=["Di", "Do", "Sa", "So"], key="gen_days")
+            start_g = st.date_input("Ab (Montag)", TODAY - timedelta(days=TODAY.weekday()), key="gen_start")
+            idx = [dnames.index(x) for x in (dsel or [])]
+            wks = macro.plan_weeks(mc, start_g, v0, peak, macro.BREAK_FACTOR[brk])
+            if not idx:
+                st.warning("Wähle mindestens einen Trainingstag.")
+            elif not wks:
+                st.warning("Ab diesem Datum liegen keine Phasen.")
+            else:
+                lib = planner.lib_index()
+                new = macro.build_items(wks, sp_sel, idx, long_ev, flt("lt1_hr"), flt("lt2_hr"), mc, lib)
+                norm = planner.normalise(new, lib)
+                wdf = pd.DataFrame(wks)
+                tss_w = pd.Series({pd.Timestamp(i["date"]).to_period("W-SUN").start_time.date(): 0.0 for i in norm})
+                for i in norm:
+                    tss_w[pd.Timestamp(i["date"]).to_period("W-SUN").start_time.date()] += i["tss"] or 0
+                wdf["tss"] = wdf.woche.map(lambda x: round(float(tss_w.get(x, 0))))
+                f = go.Figure()
+                for t in wdf.typ.unique():
+                    x = wdf[wdf.typ == t]
+                    f.add_bar(x=pd.to_datetime(x.woche), y=x.h, name=t, customdata=x[["phase", "tss"]].values,
+                              hovertemplate="%{y:.1f} h · TSS %{customdata[1]}<extra>" + t + "-Woche</extra>")
+                f.update_yaxes(title="Stunden/Woche")
+                ui.chart(ui.style(f, 260, title="Soll-Wochenumfang je Woche (B Basis · I Intensität · R Entlastung · S Spezifik · T Taper · G Rennwoche · U Übergang)"))
+                show_t = wdf.assign(Phase=wdf.phase.map(macro.phase_label), Woche=wdf.woche.astype(str))[["Woche", "Phase", "typ", "h", "tss"]].rename(columns=dict(typ="Typ", h="Stunden", tss="Plan-TSS"))
+                with st.expander("Wochenübersicht", icon=":material/table:"):
+                    st.dataframe(show_t, hide_index=True, width="stretch")
+                existing = planner.items_for_component()
+                first_day = str(min(i["date"] for i in norm)) if norm else str(start_g)
+                keep = [i for i in existing if not (str(i["uid"]).startswith("mc") and i["date"] >= first_day)]
+                manual_clash = sum(1 for i in keep if i["date"] >= first_day and i["date"] in {n["date"] for n in norm})
+                st.markdown(f"**{len(norm)} Einheiten** in {len(wks)} Wochen, zusammen {sum(i['tss'] or 0 for i in norm):.0f} TSS."
+                            + (f" Früher aus Makrozyklen erzeugte Einheiten ab {first_day} werden ersetzt." if len(keep) != len(existing) else ""))
+                if manual_clash:
+                    st.warning(f"{manual_clash} Einheit(en) Deines bestehenden Plans liegen am selben Tag wie erzeugte – sie bleiben erhalten (zwei Einheiten am Tag).", icon=":material/warning:")
+                if any(i["tss"] is None for i in norm):
+                    st.caption("Einzelne Bibliothekseinheiten haben einen offenen TSS – dort ist die Wochen-TSS nur Teilsumme.")
+                if st.button("In Planungskalender übernehmen", icon=":material/event_available:", type="primary"):
+                    planner.save(keep + new)
+                    st.session_state["plan_token"] = st.session_state.get("plan_token", 0) + 1
+                    st.toast(f"{len(new)} Einheiten in die Planung übernommen")
+                    st.switch_page(PAGE["plan"])
 
     with tab_guide:
         st.caption("📖 Sinngemäße Zusammenfassung aus dem Buch (Trainerpraxis, keine kontrollierten Studien). Als Startwerte verstehen und an die eigene Reaktion anpassen.")
