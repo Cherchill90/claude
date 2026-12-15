@@ -56,6 +56,7 @@
     <h2>2 · Download</h2>
     <label for="fname">Dateiname (ohne Endung)</label>
     <input type="text" id="fname" value="video">
+    <label id="audwrap" hidden><input type="checkbox" id="aud" checked> Separate Audiospur zusätzlich als eigene Datei laden (<i>name_audio</i>) – zum Zusammenfügen z. B. mit ffmpeg</label>
     <label><input type="checkbox" id="mux"> HLS-.ts nach .mp4 konvertieren (lädt mux.js von CDN, braucht RAM für das ganze Video)</label>
     <div class="row">
       <button class="p" id="go" disabled>Download starten</button>
@@ -168,7 +169,10 @@ $('analyze').onclick = async () => {
       state.ext = ext === 'quicktime' ? 'mov' : ext;
     } else if (info.txt.includes('#EXT-X-STREAM-INF')) {
       const v = parseMaster(info.txt, url); if (!v.length) throw new Error('Keine Varianten gefunden.');
-      state.kind = 'hls'; state.variants = v;
+      state.kind = 'hls'; state.variants = v; state.audio = null;
+      const au = info.txt.split(/\r?\n/).filter(l => l.startsWith('#EXT-X-MEDIA:')).map(l => attrs(l.slice(13))).filter(a => a.TYPE === 'AUDIO' && a.URI);
+      if (au.length) { const a = au.find(x => x.DEFAULT === 'YES') || au[0]; state.audio = { url: abs(a.URI, url) }; log('Separate Audiospur gefunden: ' + (a.NAME || a.LANGUAGE || '?')); }
+      $('audwrap').hidden = !state.audio; $('aud').checked = !!state.audio;
       $('quality').innerHTML = v.map((x, i) => `<option value="${i}">${x.res || '?'} · ${(x.bw / 1e6).toFixed(2)} Mbit/s</option>`).join('');
       $('qwrap').hidden = false;
       log(v.length + ' Qualitätsstufen gefunden.', 'ok');
@@ -237,7 +241,9 @@ $('go').onclick = async () => {
       for (;;) { const { done, value } = await rd.read(); if (done) break; await sink.write(value); got += value.length; if (total) bar.value = got; $('log').dataset.s = (got / 1048576).toFixed(1); }
       log('Fertig: ' + (got / 1048576).toFixed(1) + ' MB', 'ok');
     } else {
-      const v = state.variants[+$('quality').value || 0];
+      const jobs = [{ v: state.variants[+$('quality').value || 0], n: name }];
+      if ($('aud').checked && state.audio) jobs.push({ v: { url: state.audio.url }, n: name + '_audio' });
+      for (const { v, n } of jobs) {
       const txt = v.txt || await (await get(v.url, sig)).text();
       const { segs, map } = parseMedia(txt, v.url);
       if (!segs.length) throw new Error('Playlist enthält keine Segmente.');
@@ -247,7 +253,7 @@ $('go').onclick = async () => {
         await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mux.js@6/dist/mux.min.js'; s.onload = ok; s.onerror = () => no(new Error('mux.js konnte nicht geladen werden.')); document.head.append(s); });
       }
       const ext = fmp4 || doMux ? 'mp4' : 'ts';
-      sink = await makeSink(name + '.' + ext, ext === 'mp4' ? 'video/mp4' : 'video/mp2t');
+      sink = await makeSink(n + '.' + ext, ext === 'mp4' ? 'video/mp4' : 'video/mp2t');
       log(segs.length + ' Segmente' + (segs[0].key ? ' (AES-128 verschlüsselt)' : '') + (sink.disk ? ' → direkt auf Festplatte' : ' → im Speicher') + '.');
       let tm, muxed = [];
       if (doMux) { tm = new muxjs.mp4.Transmuxer({ keepOriginalTimestamps: true }); let first = true;
@@ -274,8 +280,10 @@ $('go').onclick = async () => {
         pump();
       });
       log('Fertig: ' + segs.length + ' Segmente.', 'ok');
+      await sink.close(); sink = null;
+      }
     }
-    await sink.close(); sink = null;
+    if (sink) await sink.close(); sink = null;
     log('Gespeichert.', 'ok');
   } catch (e) {
     if (sink) sink.abort();
