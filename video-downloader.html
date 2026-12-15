@@ -84,7 +84,7 @@
   <section>
     <h2>Grenzen</h2>
     <small>
-      Nicht möglich: DRM-geschützte Streams (Widevine, FairPlay, PlayReady, SAMPLE-AES) – diese werden erkannt und abgelehnt. Seiten ohne CORS-Freigabe brauchen einen Proxy. Streams, die Cookies/Referer-Header verlangen, kann ein Browser nicht setzen. Getrennte Audiospuren (EXT-X-MEDIA) werden nicht mit eingemischt. DASH (.mpd) wird nicht unterstützt. Lade nur Inhalte herunter, für die du die Rechte hast.
+      Nicht möglich: DRM-geschützte Streams (Widevine, FairPlay, PlayReady, SAMPLE-AES) – diese werden erkannt und abgelehnt. Seiten ohne CORS-Freigabe brauchen einen Proxy. Streams, die Cookies/Referer-Header verlangen, kann ein Browser nicht setzen. Getrennte Audiospuren (EXT-X-MEDIA) werden nicht mit eingemischt. DASH (.mpd) nur statisch, erste Period, ohne DRM (Audio/Video als getrennte Dateien). Lade nur Inhalte herunter, für die du die Rechte hast.
     </small>
   </section>
 </main>
@@ -124,6 +124,48 @@ function parseMaster(txt, base) {
   return v.sort((a, b) => b.bw - a.bw);
 }
 
+function isoDur(x) { const m = /^P(?:(\d+)D)?T?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/.exec(x || ''); return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0; }
+
+function parseMpd(txt, base) {
+  const d = new DOMParser().parseFromString(txt, 'application/xml');
+  if (d.querySelector('parsererror')) throw new Error('MPD ungültig.');
+  const mpd = d.documentElement;
+  if (mpd.getAttribute('type') === 'dynamic') throw new Error('Live-DASH wird nicht unterstützt.');
+  if (d.getElementsByTagName('ContentProtection').length) throw new Error('Geschützter Stream (DASH ContentProtection/DRM) – wird nicht unterstützt.');
+  const kids = (e, n) => [...e.children].filter(c => c.localName === n);
+  const bu = (e, b) => { const x = kids(e, 'BaseURL')[0]; return x ? abs(x.textContent.trim(), b) : b; };
+  const per = kids(mpd, 'Period')[0]; if (!per) throw new Error('Keine Period im MPD.');
+  const total = isoDur(per.getAttribute('duration')) || isoDur(mpd.getAttribute('mediaPresentationDuration'));
+  const pb = bu(per, bu(mpd, base)), out = [];
+  for (const as of kids(per, 'AdaptationSet')) {
+    const ab = bu(as, pb);
+    for (const r of kids(as, 'Representation')) {
+      const rb = bu(r, ab), mime = r.getAttribute('mimeType') || as.getAttribute('mimeType') || '';
+      const ct = as.getAttribute('contentType') || mime.split('/')[0];
+      if (ct !== 'video' && ct !== 'audio') continue;
+      const id = r.getAttribute('id'), bw = +r.getAttribute('bandwidth') || 0;
+      const find = n => kids(r, n)[0] || kids(as, n)[0] || kids(per, n)[0];
+      const t = find('SegmentTemplate'), sl = find('SegmentList');
+      const fill = (str, v) => str.replace(/\$(RepresentationID|Number|Bandwidth|Time)(?:%0(\d+)d)?\$/g, (m, k, w) => { let x = k === 'RepresentationID' ? id : k === 'Bandwidth' ? bw : v[k]; x = String(x); return w ? x.padStart(+w, '0') : x; }).replace(/\$\$/g, '$');
+      let urls = [], map = null;
+      if (t && t.getAttribute('media')) {
+        const ts = +t.getAttribute('timescale') || 1, sn = t.hasAttribute('startNumber') ? +t.getAttribute('startNumber') : 1, tpl = t.getAttribute('media');
+        if (t.getAttribute('initialization')) map = { url: abs(fill(t.getAttribute('initialization'), {}), rb), key: null };
+        const tl = kids(t, 'SegmentTimeline')[0];
+        if (tl) { let time = 0, n = sn; for (const S of kids(tl, 'S')) { if (S.hasAttribute('t')) time = +S.getAttribute('t'); const dd = +S.getAttribute('d'), rr = +(S.getAttribute('r') || 0); for (let i = 0; i <= rr; i++) { urls.push(abs(fill(tpl, { Number: n++, Time: time }), rb)); time += dd; } } }
+        else { const dur = +t.getAttribute('duration'); if (!dur || !total) continue; const cnt = Math.ceil(total / (dur / ts)); for (let i = 0; i < cnt; i++) urls.push(abs(fill(tpl, { Number: sn + i, Time: i * dur }), rb)); }
+      } else if (sl) {
+        const ini = kids(sl, 'Initialization')[0]; if (ini && ini.getAttribute('sourceURL')) map = { url: abs(ini.getAttribute('sourceURL'), rb), key: null };
+        urls = kids(sl, 'SegmentURL').map(u => abs(u.getAttribute('media'), rb));
+      } else if (kids(r, 'BaseURL').length) urls = [rb];
+      if (!urls.length) continue;
+      out.push({ dash: true, kind: ct, bw, res: r.getAttribute('width') ? r.getAttribute('width') + 'x' + r.getAttribute('height') : '', map, ext: /webm/.test(mime) ? 'webm' : 'mp4', segs: urls.map((u, i) => ({ url: u, key: null, seq: i })) });
+    }
+  }
+  if (!out.length) throw new Error('Keine unterstützten Spuren im MPD.');
+  return out.sort((a, b) => b.bw - a.bw);
+}
+
 function parseMedia(txt, base) {
   const L = txt.split(/\r?\n/); let seq = 0, key = null, map = null, dur = 0; const segs = [];
   for (const raw of L) {
@@ -150,7 +192,7 @@ async function inspect(url, signal) {
     if (!txt.startsWith('#EXTM3U')) throw new Error('Keine gültige m3u8-Playlist.');
     return { hls: true, txt };
   }
-  if (/dash\+xml/i.test(ct) || /\.mpd(\?|#|$)/i.test(url)) { r.body.cancel(); throw new Error('DASH (.mpd) wird nicht unterstützt.'); }
+  if (/dash\+xml/i.test(ct) || /\.mpd(\?|#|$)/i.test(url)) return { dash: true, txt: await r.text() };
   const len = +r.headers.get('content-length') || 0;
   return { hls: false, resp: r, len, ct };
 }
@@ -161,12 +203,18 @@ $('analyze').onclick = async () => {
   try {
     const info = await inspect(url);
     state.url = url;
-    if (!info.hls) {
+    if (!info.hls && !info.dash) {
       info.resp.body.cancel();
       state.kind = 'direct';
       log('Direkte Datei erkannt (' + (info.ct || '?') + (info.len ? ', ' + (info.len / 1048576).toFixed(1) + ' MB' : '') + ').', 'ok');
       const ext = ((info.ct.match(/video\/(\w+)/) || [])[1]) || (url.split('?')[0].match(/\.(\w{2,4})$/) || [])[1] || 'mp4';
       state.ext = ext === 'quicktime' ? 'mov' : ext;
+    } else if (info.dash) {
+      const all = parseMpd(info.txt, url), vids = all.filter(x => x.kind === 'video'), auds = all.filter(x => x.kind === 'audio');
+      state.kind = 'hls'; state.variants = vids.length ? vids : auds; state.audio = vids.length && auds.length ? auds[0] : null;
+      $('quality').innerHTML = state.variants.map((x, i) => `<option value="${i}">${x.res || x.kind} · ${(x.bw / 1e6).toFixed(2)} Mbit/s · ${x.segs.length} Segmente</option>`).join('');
+      $('qwrap').hidden = false; $('audwrap').hidden = !state.audio; $('aud').checked = !!state.audio;
+      log('DASH erkannt (nur erste Period, ohne DRM).' + (state.audio ? ' Audio wird separat geladen.' : ''), 'ok');
     } else if (info.txt.includes('#EXT-X-STREAM-INF')) {
       const v = parseMaster(info.txt, url); if (!v.length) throw new Error('Keine Varianten gefunden.');
       state.kind = 'hls'; state.variants = v; state.audio = null;
@@ -242,17 +290,16 @@ $('go').onclick = async () => {
       log('Fertig: ' + (got / 1048576).toFixed(1) + ' MB', 'ok');
     } else {
       const jobs = [{ v: state.variants[+$('quality').value || 0], n: name }];
-      if ($('aud').checked && state.audio) jobs.push({ v: { url: state.audio.url }, n: name + '_audio' });
+      if ($('aud').checked && state.audio) jobs.push({ v: state.audio.dash ? state.audio : { url: state.audio.url }, n: name + '_audio' });
       for (const { v, n } of jobs) {
-      const txt = v.txt || await (await get(v.url, sig)).text();
-      const { segs, map } = parseMedia(txt, v.url);
+      const { segs, map } = v.dash ? v : parseMedia(v.txt || await (await get(v.url, sig)).text(), v.url);
       if (!segs.length) throw new Error('Playlist enthält keine Segmente.');
-      const fmp4 = !!map, doMux = $('mux').checked && !fmp4;
+      const fmp4 = !!map, doMux = $('mux').checked && !fmp4 && !v.dash;
       if (doMux && !window.muxjs) {
         log('Lade mux.js …');
         await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mux.js@6/dist/mux.min.js'; s.onload = ok; s.onerror = () => no(new Error('mux.js konnte nicht geladen werden.')); document.head.append(s); });
       }
-      const ext = fmp4 || doMux ? 'mp4' : 'ts';
+      const ext = v.ext || (fmp4 || doMux ? 'mp4' : 'ts');
       sink = await makeSink(n + '.' + ext, ext === 'mp4' ? 'video/mp4' : 'video/mp2t');
       log(segs.length + ' Segmente' + (segs[0].key ? ' (AES-128 verschlüsselt)' : '') + (sink.disk ? ' → direkt auf Festplatte' : ' → im Speicher') + '.');
       let tm, muxed = [];
