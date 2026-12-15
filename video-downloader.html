@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stream Downloader</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#1b1f24;--mut:#667085;--acc:#2563eb;--bd:#d9dde3;--err:#c0262d;--ok:#18794e}
+  @media(prefers-color-scheme:dark){:root{--bg:#111418;--card:#1b2027;--fg:#e6e9ee;--mut:#98a2b3;--bd:#2d343d;--acc:#5b8def}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+  main{max-width:760px;margin:0 auto;padding:24px 16px 64px}
+  h1{font-size:22px;margin:0 0 4px}
+  p.sub{color:var(--mut);margin:0 0 20px}
+  section{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:16px}
+  h2{font-size:15px;margin:0 0 10px}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  input[type=text],select,textarea{width:100%;padding:9px 10px;border:1px solid var(--bd);border-radius:7px;background:transparent;color:inherit;font:inherit}
+  textarea{font:12px/1.4 ui-monospace,monospace;min-height:90px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+  button{padding:9px 14px;border-radius:7px;border:1px solid var(--bd);background:transparent;color:inherit;font:inherit;cursor:pointer}
+  button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  progress{width:100%;height:14px;margin-top:12px}
+  #log{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;max-height:200px;overflow:auto;margin-top:10px;color:var(--mut)}
+  .err{color:var(--err)}.ok{color:var(--ok)}
+  small{color:var(--mut)}
+  details summary{cursor:pointer;font-weight:600}
+  code{font:12px ui-monospace,monospace}
+</style>
+</head>
+<body>
+<main>
+  <h1>Stream Downloader</h1>
+  <p class="sub">Lädt HLS-Streams (.m3u8) und direkte Videodateien (mp4, webm …) direkt im Browser herunter. Alles läuft lokal, nichts wird hochgeladen.</p>
+
+  <section>
+    <h2>1 · Video-URL</h2>
+    <label for="url">URL des Streams oder der Videodatei</label>
+    <input type="text" id="url" placeholder="https://…/master.m3u8" autocomplete="off" spellcheck="false">
+    <label for="proxy">CORS-Proxy (optional)</label>
+    <input type="text" id="proxy" placeholder="https://dein-proxy.example/?url={url}" autocomplete="off" spellcheck="false">
+    <label for="ref">Referer (nur mit lokalem Proxy)</label>
+    <input type="text" id="ref" placeholder="https://seite-mit-dem-video.example/" autocomplete="off" spellcheck="false">
+    <label for="cookie">Cookie (nur mit lokalem Proxy)</label>
+    <input type="text" id="cookie" placeholder="name=wert; …" autocomplete="off" spellcheck="false">
+    <small>Empfohlen: <code>node video-proxy.js</code> starten und <code>http://127.0.0.1:8787</code> öffnen – dann ist der Proxy vorausgefüllt, CORS entfällt, und Referer/Cookie funktionieren. Ohne Proxy funktionieren nur Server, die Cross-Origin-Zugriffe erlauben. Mit <code>{url}</code> wird die URL (kodiert) eingesetzt, sonst wird sie angehängt.</small>
+    <div class="row"><button class="p" id="analyze">Analysieren</button></div>
+    <div id="qwrap" hidden>
+      <label for="quality">Qualität</label>
+      <select id="quality"></select>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 · Download</h2>
+    <label for="fname">Dateiname (ohne Endung)</label>
+    <input type="text" id="fname" value="video">
+    <label><input type="checkbox" id="mux"> HLS-.ts nach .mp4 konvertieren (lädt mux.js von CDN, braucht RAM für das ganze Video)</label>
+    <div class="row">
+      <button class="p" id="go" disabled>Download starten</button>
+      <button id="stop" disabled>Abbrechen</button>
+    </div>
+    <progress id="bar" value="0" max="1" hidden></progress>
+    <div id="log"></div>
+  </section>
+
+  <section>
+    <h2>URL auf einer Webseite finden</h2>
+    <details>
+      <summary>So findest du die Stream-URL</summary>
+      <ol>
+        <li>Seite mit dem Video öffnen, Video kurz abspielen.</li>
+        <li>Lesezeichen unten in die Lesezeichenleiste ziehen und auf der Seite anklicken – oder das Snippet in die Konsole (F12) einfügen.</li>
+        <li>Alternativ: F12 → Netzwerk → nach <code>m3u8</code> filtern → Rechtsklick → URL kopieren.</li>
+      </ol>
+      <p><a id="bm" href="#">🔖 Streams finden</a> <small>(in die Lesezeichenleiste ziehen)</small></p>
+      <textarea id="snip" readonly></textarea>
+      <div class="row"><button id="copysnip">Snippet kopieren</button></div>
+    </details>
+  </section>
+
+  <section>
+    <h2>Grenzen</h2>
+    <small>
+      Nicht möglich: DRM-geschützte Streams (Widevine, FairPlay, PlayReady, SAMPLE-AES) – diese werden erkannt und abgelehnt. Seiten ohne CORS-Freigabe brauchen einen Proxy. Streams, die Cookies/Referer-Header verlangen, kann ein Browser nicht setzen. Getrennte Audiospuren (EXT-X-MEDIA) werden nicht mit eingemischt. DASH (.mpd) wird nicht unterstützt. Lade nur Inhalte herunter, für die du die Rechte hast.
+    </small>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const state = { kind: null, url: null, media: null, ctrl: null };
+
+const log = (m, c) => { const d = document.createElement('div'); if (c) d.className = c; d.textContent = m; $('log').append(d); $('log').scrollTop = 1e9; };
+if (location.protocol.startsWith('http')) $('proxy').value = location.origin + '/proxy?url={url}';
+const px = u => { const p = $('proxy').value.trim(); if (!p) return u; let x = p.includes('{url}') ? p.replace('{url}', encodeURIComponent(u)) : p + u;
+  if (p.includes('/proxy?')) { if ($('ref').value.trim()) x += '&referer=' + encodeURIComponent($('ref').value.trim()); if ($('cookie').value.trim()) x += '&cookie=' + encodeURIComponent($('cookie').value.trim()); }
+  return x; };
+const abs = (u, base) => new URL(u, base).href;
+
+async function get(url, signal) {
+  let r;
+  try { r = await fetch(px(url), { signal }); }
+  catch (e) { if (e.name === 'AbortError') throw e; throw new Error('Abruf blockiert (vermutlich CORS) – CORS-Proxy eintragen. ' + url); }
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' bei ' + url);
+  return r;
+}
+
+function attrs(s) {
+  const o = {}; const re = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g; let m;
+  while ((m = re.exec(s))) o[m[1]] = m[2].replace(/^"|"$/g, '');
+  return o;
+}
+
+function parseMaster(txt, base) {
+  const L = txt.split(/\r?\n/), v = [];
+  for (let i = 0; i < L.length; i++) if (L[i].startsWith('#EXT-X-STREAM-INF:')) {
+    const a = attrs(L[i].slice(18)); let j = i + 1;
+    while (j < L.length && (!L[j].trim() || L[j].startsWith('#'))) j++;
+    if (L[j]) v.push({ url: abs(L[j].trim(), base), bw: +a.BANDWIDTH || 0, res: a.RESOLUTION || '', codecs: a.CODECS || '' });
+  }
+  return v.sort((a, b) => b.bw - a.bw);
+}
+
+function parseMedia(txt, base) {
+  const L = txt.split(/\r?\n/); let seq = 0, key = null, map = null, dur = 0; const segs = [];
+  for (const raw of L) {
+    const l = raw.trim(); if (!l) continue;
+    if (l.startsWith('#EXT-X-MEDIA-SEQUENCE:')) seq = +l.split(':')[1];
+    else if (l.startsWith('#EXT-X-KEY:')) {
+      const a = attrs(l.slice(11));
+      if (a.METHOD === 'NONE') key = null;
+      else if (a.METHOD === 'AES-128') key = { uri: abs(a.URI, base), iv: a.IV || null };
+      else throw new Error('Geschützter Stream (' + a.METHOD + ', ' + (a.KEYFORMAT || 'DRM') + ') – wird nicht unterstützt.');
+    }
+    else if (l.startsWith('#EXT-X-MAP:')) { const a = attrs(l.slice(11)); map = { url: abs(a.URI, base), key }; }
+    else if (l.startsWith('#EXTINF:')) dur = parseFloat(l.slice(8));
+    else if (!l.startsWith('#')) { segs.push({ url: abs(l, base), key, seq: seq++, dur }); }
+  }
+  return { segs, map };
+}
+
+async function inspect(url, signal) {
+  const r = await get(url, signal);
+  const ct = r.headers.get('content-type') || '';
+  if (/mpegurl/i.test(ct) || /\.m3u8(\?|#|$)/i.test(url)) {
+    const txt = await r.text();
+    if (!txt.startsWith('#EXTM3U')) throw new Error('Keine gültige m3u8-Playlist.');
+    return { hls: true, txt };
+  }
+  if (/dash\+xml/i.test(ct) || /\.mpd(\?|#|$)/i.test(url)) { r.body.cancel(); throw new Error('DASH (.mpd) wird nicht unterstützt.'); }
+  const len = +r.headers.get('content-length') || 0;
+  return { hls: false, resp: r, len, ct };
+}
+
+$('analyze').onclick = async () => {
+  $('log').textContent = ''; $('go').disabled = true; $('qwrap').hidden = true;
+  const url = $('url').value.trim(); if (!url) return log('Bitte URL eingeben.', 'err');
+  try {
+    const info = await inspect(url);
+    state.url = url;
+    if (!info.hls) {
+      info.resp.body.cancel();
+      state.kind = 'direct';
+      log('Direkte Datei erkannt (' + (info.ct || '?') + (info.len ? ', ' + (info.len / 1048576).toFixed(1) + ' MB' : '') + ').', 'ok');
+      const ext = ((info.ct.match(/video\/(\w+)/) || [])[1]) || (url.split('?')[0].match(/\.(\w{2,4})$/) || [])[1] || 'mp4';
+      state.ext = ext === 'quicktime' ? 'mov' : ext;
+    } else if (info.txt.includes('#EXT-X-STREAM-INF')) {
+      const v = parseMaster(info.txt, url); if (!v.length) throw new Error('Keine Varianten gefunden.');
+      state.kind = 'hls'; state.variants = v;
+      $('quality').innerHTML = v.map((x, i) => `<option value="${i}">${x.res || '?'} · ${(x.bw / 1e6).toFixed(2)} Mbit/s</option>`).join('');
+      $('qwrap').hidden = false;
+      log(v.length + ' Qualitätsstufen gefunden.', 'ok');
+    } else {
+      state.kind = 'hls'; state.variants = [{ url, txt: info.txt }];
+      log('Media-Playlist erkannt.', 'ok');
+    }
+    $('go').disabled = false;
+  } catch (e) { log(e.message, 'err'); }
+};
+
+/* ---------- Ausgabe ---------- */
+async function makeSink(name, mime) {
+  if (window.showSaveFilePicker && !$('mux').checked) {
+    try {
+      const h = await showSaveFilePicker({ suggestedName: name });
+      const w = await h.createWritable();
+      return { write: c => w.write(c), close: async () => { await w.close(); }, abort: () => w.abort().catch(() => {}), disk: true };
+    } catch (e) { if (e.name === 'AbortError') throw e; }
+  }
+  const parts = [];
+  return {
+    write: c => { parts.push(c); }, abort() {},
+    close: async () => {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(parts, { type: mime })); a.download = name;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+  };
+}
+
+const keyCache = new Map();
+async function decrypt(buf, key, seq, signal) {
+  if (!keyCache.has(key.uri)) {
+    const raw = await (await get(key.uri, signal)).arrayBuffer();
+    keyCache.set(key.uri, await crypto.subtle.importKey('raw', raw, 'AES-CBC', false, ['decrypt']));
+  }
+  let iv = new Uint8Array(16);
+  if (key.iv) { const h = key.iv.replace(/^0x/i, '').padStart(32, '0'); for (let i = 0; i < 16; i++) iv[i] = parseInt(h.substr(i * 2, 2), 16); }
+  else new DataView(iv.buffer).setUint32(12, seq);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, keyCache.get(key.uri), buf));
+}
+
+async function segment(s, signal, tries = 3) {
+  for (let t = 1; ; t++) {
+    try {
+      const buf = await (await get(s.url, signal)).arrayBuffer();
+      return s.key ? await decrypt(buf, s.key, s.seq, signal) : new Uint8Array(buf);
+    } catch (e) { if (e.name === 'AbortError' || t >= tries) throw e; await new Promise(r => setTimeout(r, 500 * t)); }
+  }
+}
+
+function busy(b) { $('go').disabled = b; $('stop').disabled = !b; $('analyze').disabled = b; }
+
+$('stop').onclick = () => state.ctrl && state.ctrl.abort();
+
+$('go').onclick = async () => {
+  const name = ($('fname').value.trim() || 'video').replace(/[\\/:*?"<>|]/g, '_');
+  const ctrl = state.ctrl = new AbortController(), sig = ctrl.signal;
+  const bar = $('bar'); bar.hidden = false; bar.value = 0; keyCache.clear();
+  busy(true); let sink;
+  try {
+    if (state.kind === 'direct') {
+      sink = await makeSink(name + '.' + state.ext, 'video/' + state.ext);
+      const r = await get(state.url, sig), total = +r.headers.get('content-length') || 0, rd = r.body.getReader(); let got = 0;
+      bar.max = total || 1; if (!total) bar.removeAttribute('value');
+      for (;;) { const { done, value } = await rd.read(); if (done) break; await sink.write(value); got += value.length; if (total) bar.value = got; $('log').dataset.s = (got / 1048576).toFixed(1); }
+      log('Fertig: ' + (got / 1048576).toFixed(1) + ' MB', 'ok');
+    } else {
+      const v = state.variants[+$('quality').value || 0];
+      const txt = v.txt || await (await get(v.url, sig)).text();
+      const { segs, map } = parseMedia(txt, v.url);
+      if (!segs.length) throw new Error('Playlist enthält keine Segmente.');
+      const fmp4 = !!map, doMux = $('mux').checked && !fmp4;
+      if (doMux && !window.muxjs) {
+        log('Lade mux.js …');
+        await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mux.js@6/dist/mux.min.js'; s.onload = ok; s.onerror = () => no(new Error('mux.js konnte nicht geladen werden.')); document.head.append(s); });
+      }
+      const ext = fmp4 || doMux ? 'mp4' : 'ts';
+      sink = await makeSink(name + '.' + ext, ext === 'mp4' ? 'video/mp4' : 'video/mp2t');
+      log(segs.length + ' Segmente' + (segs[0].key ? ' (AES-128 verschlüsselt)' : '') + (sink.disk ? ' → direkt auf Festplatte' : ' → im Speicher') + '.');
+      let tm, muxed = [];
+      if (doMux) { tm = new muxjs.mp4.Transmuxer({ keepOriginalTimestamps: true }); let first = true;
+        tm.on('data', d => { if (first) { const b = new Uint8Array(d.initSegment.byteLength + d.data.byteLength); b.set(d.initSegment); b.set(d.data, d.initSegment.byteLength); muxed.push(b); first = false; } else muxed.push(d.data); }); }
+      bar.max = segs.length; bar.value = 0;
+      if (map) await sink.write(await segment({ url: map.url, key: map.key, seq: 0 }, sig));
+      const done = new Map(); let next = 0, flush = 0, active = 0, err = null;
+      await new Promise((resolve, reject) => {
+        const pump = () => {
+          if (err) return;
+          while (active < 4 && next < segs.length && next - flush < 12) {
+            const i = next++; active++;
+            segment(segs[i], sig).then(d => { done.set(i, d); active--; drain().then(pump, fail); }, fail);
+          }
+          if (flush >= segs.length && !active) resolve();
+        };
+        const drain = async () => {
+          while (done.has(flush)) {
+            const d = done.get(flush); done.delete(flush); flush++; bar.value = flush;
+            if (doMux) { tm.push(d); tm.flush(); for (const m of muxed.splice(0)) await sink.write(m); } else await sink.write(d);
+          }
+        };
+        const fail = e => { if (!err) { err = e; reject(e); } };
+        pump();
+      });
+      log('Fertig: ' + segs.length + ' Segmente.', 'ok');
+    }
+    await sink.close(); sink = null;
+    log('Gespeichert.', 'ok');
+  } catch (e) {
+    if (sink) sink.abort();
+    log(e.name === 'AbortError' ? 'Abgebrochen.' : 'Fehler: ' + e.message, 'err');
+  } finally { busy(false); state.ctrl = null; }
+};
+
+/* ---------- Finder-Snippet ---------- */
+const snippet = `(()=>{const s=new Set();performance.getEntriesByType('resource').forEach(e=>/\\.(m3u8|mpd|mp4|webm|mov)(\\?|#|$)/i.test(e.name)&&s.add(e.name));document.querySelectorAll('video,source').forEach(v=>[v.currentSrc,v.src].forEach(x=>x&&!x.startsWith('blob:')&&s.add(x)));const o=[...s].join('\\n')||'Nichts gefunden – Video abspielen und erneut versuchen.';console.log(o);try{copy(o)}catch(e){}return o})()`;
+$('snip').value = snippet;
+$('bm').href = 'javascript:prompt("Gefundene Video-URLs (Strg+C):",' + snippet.replace(/^\(\(\)=>/, '(()=>').replace(/;try\{copy\(o\)\}catch\(e\)\{\}return o\}\)\(\)$/, ';return o})()') + ')';
+$('bm').onclick = e => e.preventDefault();
+$('copysnip').onclick = () => navigator.clipboard.writeText(snippet).then(() => { $('copysnip').textContent = 'Kopiert ✓'; });
+</script>
+</body>
+</html>
