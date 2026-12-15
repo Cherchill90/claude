@@ -193,6 +193,7 @@ async function inspect(url, signal) {
     return { hls: true, txt };
   }
   if (/dash\+xml/i.test(ct) || /\.mpd(\?|#|$)/i.test(url)) return { dash: true, txt: await r.text() };
+  if (/text\/html/i.test(ct)) return { page: true, txt: await r.text() };
   const len = +r.headers.get('content-length') || 0;
   return { hls: false, resp: r, len, ct };
 }
@@ -203,6 +204,16 @@ $('analyze').onclick = async () => {
   try {
     const info = await inspect(url);
     state.url = url;
+    if (info.page) {
+      const src = info.txt.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+      const found = [...new Set((src.match(/https?:\/\/[^\s"'<>\\)]+?\.(?:m3u8|mpd|mp4|webm)(?:\?[^\s"'<>\\)]*)?/gi) || []))];
+      if (!found.length) throw new Error('Das ist eine Webseite, keine Videodatei, und im Quelltext steht keine Stream-URL (wird wohl per JavaScript nachgeladen). Spiele das Video auf der Seite ab und hole die URL über das Lesezeichen weiter unten oder F12 → Netzwerk → „m3u8" bzw. „mp4".');
+      if (found.length === 1 || state.depth) { state.depth = 0; $('url').value = found[0]; log('Webseite erkannt, Stream-URL im Quelltext gefunden:\n' + found[0]); return $('analyze').onclick(); }
+      state.depth = 0; $('log').textContent = '';
+      log('Webseite erkannt. Fundstellen (klicke eine an, dann erneut „Analysieren"):');
+      found.forEach(u => { const a = document.createElement('div'); a.textContent = '→ ' + u; a.style.cursor = 'pointer'; a.onclick = () => { $('url').value = u; }; $('log').append(a); });
+      return;
+    }
     if (!info.hls && !info.dash) {
       info.resp.body.cancel();
       state.kind = 'direct';
