@@ -1,0 +1,16 @@
+{
+  "name": "workshopwahl",
+  "version": "1.0.0",
+  "description": "Kleine, selbst hostbare Workshopwahl für Schulen (Express + SQLite)",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\"",
+    "hash-password": "node scripts/hash-password.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
