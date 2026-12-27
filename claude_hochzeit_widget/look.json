@@ -1,0 +1,8 @@
+{"level": 4, "use": "personal", "core": "days left until the wedding, the wedding date, weeks and weekends left", "asked": "", "theme": true, "build": "holidays",
+"things": ["two rings", "invitation card", "seating card", "bouquet", "wedding cake", "calendar leaf"],
+"ideas": [
+{"name": "Two rings", "body": "two interlocked flat rings, gold on deep green", "holds": "days large, rings above, date below", "detail": "no gems or shine", "own": false, "ground": "#1F4D3F, #F4D58D, #FFFFFF, #163A2F", "type": "rounded", "rows": "label left, value right", "fit": 5},
+{"name": "Calendar leaf", "body": "tear-off leaf with coral head band", "holds": "head month, big day number, days below", "detail": "no torn edge", "own": false, "ground": "#FFFFFF, #E4573D, #1C1C1E, #1C1C1E", "type": "default", "rows": "month rows", "fit": 3},
+{"name": "Wedding cake", "body": "three tiers filling up in rose", "holds": "tiers show months gone", "detail": "no candles or figures", "own": false, "ground": "#FBE4E8, #8A2846, #FFFFFF, #3A1420", "type": "rounded", "rows": "tier rows", "fit": 3},
+{"name": "Quiet card", "body": "white card, ink and gray, one green heart", "holds": "number, date", "detail": "no ornament", "own": false, "ground": "#FFFFFF, #1C1C1E, #6E6E73, #2F7D62, #1C1C1E", "type": "default", "rows": "plain lines", "fit": 4, "calm": true}
+]}
